@@ -71,6 +71,10 @@ public struct Bandwidth: Codable {
     var download: Int64 = 0
 }
 
+enum WiFiLocationAuthorization: String, Codable {
+    case notDetermined, denied, authorized
+}
+
 public struct Network_Usage: Codable, RemoteType {
     var bandwidth: Bandwidth = Bandwidth()
     var total: Bandwidth = Bandwidth()
@@ -85,6 +89,7 @@ public struct Network_Usage: Codable, RemoteType {
     var status: Bool = false
     
     var wifiDetails: Network_wifi = Network_wifi()
+    var wifiLocationAuthorization: WiFiLocationAuthorization?
     
     mutating func reset() {
         self.bandwidth = Bandwidth()
@@ -185,9 +190,13 @@ public class Network: Module {
         self.usageReader = UsageReader(.network) { [weak self] value in
             self?.usageCallback(value)
         }
+        self.popupView.locationPermissionAction = { [weak self] in
+            self?.usageReader?.requestWiFiLocationAuthorization()
+        }
         self.processReader = ProcessReader(.network) { [weak self] value in
             if let list = value {
                 self?.popupView.processCallback(list)
+                self?.previewView.processCallback(list)
             }
         }
         self.connectivityReader = ConnectivityReader(.network) { [weak self] value in
@@ -197,6 +206,7 @@ public class Network: Module {
         self.settingsView.callbackWhenUpdateNumberOfProcesses = { [weak self] in
             guard let self else { return }
             self.popupView.numberOfProcessesUpdated()
+            self.previewView.numberOfProcessesUpdated()
             DispatchQueue.global(qos: .background).async { [weak self] in
                 self?.processReader?.read()
             }

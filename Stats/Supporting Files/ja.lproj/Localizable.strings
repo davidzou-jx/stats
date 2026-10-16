@@ -166,6 +166,7 @@
 "Pause the Stats" = "Statsを一時停止"; // gemma4:31b
 "Resume the Stats" = "Statsを再開"; // gemma4:31b
 "Combined modules" = "統合モジュール"; // translategemma:4b
+"Show icon instead of widgets" = "ウィジェットの代わりにアイコンを表示";
 "Combined details" = "統合された詳細"; // translategemma:4b
 "Spacing" = "間隔"; // translategemma:4b
 "Choose file" = "ファイルを選択"; // gemma4:31b
@@ -234,6 +235,7 @@
 "Transparent when no activity" = "アクティビティがない時に透明"; // gemma4:31b
 "Constant color" = "固定"; // gemma4:31b
 "Custom..." = "カスタム...";
+"Icon widget" = "アイコンウィジェット";
 
 // Module Kit
 "Open module settings" = "このモジュールの設定を開く";
@@ -412,6 +414,8 @@
 "Sensor to show" = "表示するセンサー"; // gemma4:31b
 
 // Network
+"Allow access to Wi-Fi details" = "Wi-Fi 詳細へのアクセスを許可";
+"Open Location Settings" = "位置情報の設定を開く";
 "Uploading" = "送信";
 "Downloading" = "受信";
 "Public IP" = "パブリック IP";

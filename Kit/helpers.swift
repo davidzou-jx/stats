@@ -1081,11 +1081,27 @@ public class SettingsContainerView: NSStackView {
 
 internal func grayscaleImage(_ image: NSImage) -> NSImage? {
     let scale = NSScreen.main?.backingScaleFactor ?? 2
-    let hints: [NSImageRep.HintKey: Any] = [.ctm: AffineTransform(scale: scale)]
-    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: hints) else {
+    guard let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: Int(ceil(image.size.width * scale)),
+        pixelsHigh: Int(ceil(image.size.height * scale)),
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
         return nil
     }
-    let bitmap = NSBitmapImageRep(cgImage: cgImage)
+    bitmap.size = image.size
+    
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    context.cgContext.scaleBy(x: CGFloat(bitmap.pixelsWide) / image.size.width, y: CGFloat(bitmap.pixelsHigh) / image.size.height)
+    image.draw(in: NSRect(origin: .zero, size: image.size))
+    NSGraphicsContext.restoreGraphicsState()
     
     guard let grayscale = bitmap.converting(to: .genericGray, renderingIntent: .default) else {
         return nil
@@ -1321,6 +1337,7 @@ public class PreferencesSection: NSStackView {
         super.init(frame: .zero)
         
         self.orientation = .vertical
+        self.setHuggingPriority(.required, for: .horizontal)
         self.spacing = 0
         if let id {
             self.identifier = NSUserInterfaceItemIdentifier(id)
@@ -1331,6 +1348,7 @@ public class PreferencesSection: NSStackView {
         }
         
         self.container.orientation = .vertical
+        self.container.setHuggingPriority(.required, for: .horizontal)
         self.container.wantsLayer = true
         self.container.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.025).cgColor
         self.container.layer?.cornerRadius = Constants.Settings.margin
@@ -1532,7 +1550,7 @@ public class PreferencesRow: NSStackView {
 public func restartApp(_ sender: Any, afterDelay seconds: TimeInterval = 0.5) -> Never {
     let task = Process()
     task.launchPath = "/bin/sh"
-    task.arguments = ["-c", "sleep \(seconds); open \"\(Bundle.main.bundlePath)\""]
+    task.arguments = ["-c", "sleep \(seconds); open \"$1\"", "stats-restart", Bundle.main.bundlePath]
     task.launch()
     NSApp.terminate(sender)
     exit(0)

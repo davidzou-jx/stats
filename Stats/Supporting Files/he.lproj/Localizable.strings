@@ -166,6 +166,7 @@
 "Pause the Stats" = "השהה את Stats"; // gemma4:31b
 "Resume the Stats" = "המשך את Stats"; // gemma4:31b
 "Combined modules" = "מודולים משולבים"; // translategemma:4b
+"Show icon instead of widgets" = "הצגת סמל במקום ווידג׳טים";
 "Combined details" = "פרטים משולבים"; // translategemma:4b
 "Spacing" = "רווח"; // gemma4:31b
 "Choose file" = "בחר קובץ"; // translategemma:4b
@@ -234,6 +235,7 @@
 "Transparent when no activity" = "שקוף כשאין פעילות"; // gemma4:31b
 "Constant color" = "קבוע"; // translategemma:4b
 "Custom..." = "מותאם אישית...";
+"Icon widget" = "ווידג'ט סמל";
 
 // Module Kit
 "Open module settings" = "פתח/י הגדרות מודל";
@@ -412,6 +414,8 @@
 "Sensor to show" = "חיישן להצגה"; // translategemma:4b
 
 // Network
+"Allow access to Wi-Fi details" = "הרש/י גישה לפרטי Wi-Fi";
+"Open Location Settings" = "פתח/י הגדרות מיקום";
 "Uploading" = "העלאה";
 "Downloading" = "הורדה";
 "Public IP" = "כתובת רשת ציבורית";

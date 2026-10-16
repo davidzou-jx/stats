@@ -230,13 +230,6 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     private var listeningForWifiEvents: Bool = false
     
     private var locationManager: CLLocationManager?
-    private var requestedLocationAuthorization = false
-    
-    private let wifiFallbackQueue = DispatchQueue(label: "eu.exelban.NetworkWiFiFallback", qos: .utility)
-    private var wifiFallbackGeneration: UInt = 0
-    private var wifiFallbackInProgress = false
-    private var wifiFallbackNextAttempt: Date = .distantPast
-    private var wifiFallbackRetryDelay: TimeInterval = 30
     
     private var lastDetailsReadTS: Date = .distantPast
     
@@ -259,7 +252,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         self.reachability.unreachable = { [weak self] in
             guard let self else { return }
             if self.active {
-                self.resetWiFiDetailsFallback()
+                self.resetWiFiDetails()
                 self.usage.reset()
                 self.callback(self.usage)
             }
@@ -285,7 +278,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
     
     public override func terminate() {
-        self.resetWiFiDetailsFallback()
+        self.resetWiFiDetails()
         self.reachability.stop()
         self.reachability.reachable = {}
         self.reachability.unreachable = {}
@@ -294,14 +287,21 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
     
     public override func start() {
+        self.variablesQueue.sync {
+            self._usage.wifiLocationAuthorization = nil
+        }
         super.start()
         self.wifiClient.delegate = self
         self.startListeningForWifiEvents()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.active else { return }
+            self.observeWiFiLocationAuthorization()
+        }
     }
     
     public override func stop() {
         super.stop()
-        self.resetWiFiDetailsFallback()
+        self.resetWiFiDetails()
         self.stopListeningForWifiEvents()
         self.wifiClient.delegate = nil
     }
@@ -312,7 +312,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         let interfaceID = self.interfaceID
         if interfaceID != self.lastInterfaceID {
             self.lastInterfaceID = interfaceID
-            self.resetWiFiDetailsFallback()
+            self.resetWiFiDetails()
             self.usage.bandwidth = Bandwidth()
             self.lastDetailsReadTS = .distantPast
         }
@@ -341,10 +341,10 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         // drop one-shot counter jumps (e.g. on reconnect) that exceed what the link can physically deliver
         let interval = self.interval ?? 1
         let maxDelta: Int64 = {
-            if let rate = self.usage.interface?.transmitRate, rate > 0, rate < Double(UInt32.max) / 1_000_000 {
+            if let rate = self.usage.interface?.transmitRate, rate > 0 {
                 return Int64(rate * 1_000_000 / 8 * 1.5 * interval) // 50% headroom over negotiated link rate
             }
-            return Int64(12_500_000_000 * interval) // 100 Gbps fallback when link rate is unknown or saturated at the 32-bit ifi_baudrate limit
+            return Int64(12_500_000_000 * interval) // 100 Gbps fallback when link rate is unknown
         }()
         if self.usage.bandwidth.upload > maxDelta { self.usage.bandwidth.upload = 0 }
         if self.usage.bandwidth.download > maxDelta { self.usage.bandwidth.download = 0 }
@@ -404,20 +404,57 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
     
     private func updateInterfaceInfo(_ pointer: UnsafeMutablePointer<ifaddrs>) {
-        self.usage.interface?.status = (pointer.pointee.ifa_flags & UInt32(IFF_UP)) != 0
+        let interfaceID = String(cString: pointer.pointee.ifa_name)
+        let status = (pointer.pointee.ifa_flags & UInt32(IFF_UP)) != 0
+        var transmitRate: Double? = nil
         
-        if let wifiInterface = CWWiFiClient.shared().interface(withName: self.interfaceID) {
-            self.usage.interface?.transmitRate = wifiInterface.transmitRate()
-        } else if let raw = pointer.pointee.ifa_data {
-            let dataPtr = raw.assumingMemoryBound(to: if_data.self)
-            let ifData = dataPtr.pointee
-            let baud = UInt64(ifData.ifi_baudrate)
-            if baud > 0 {
-                self.usage.interface?.transmitRate = Double(baud) / 1_000_000.0
+        if let wifiInterface = CWWiFiClient.shared().interface(withName: interfaceID) {
+            transmitRate = wifiInterface.transmitRate()
+        } else if let address = pointer.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_LINK) {
+            transmitRate = 0
+            if let raw = pointer.pointee.ifa_data {
+                let dataPtr = raw.assumingMemoryBound(to: if_data.self)
+                let ifData = dataPtr.pointee
+                let baud = UInt64(ifData.ifi_baudrate)
+                if baud > 0 && baud < UInt32.max {
+                    transmitRate = Double(baud) / 1_000_000.0
+                }
+            }
+            if transmitRate == 0 {
+                transmitRate = self.readEthernetTransmitRate(interfaceID) ?? 0
+            }
+        }
+        
+        self.variablesQueue.sync {
+            guard self._usage.interface?.BSDName == interfaceID else { return }
+            self._usage.interface?.status = status
+            if let transmitRate {
+                self._usage.interface?.transmitRate = transmitRate
             }
         }
         
         self.getLocalIP(pointer)
+    }
+    
+    private func readEthernetTransmitRate(_ interfaceID: String) -> Double? {
+        for interface in SCNetworkInterfaceCopyAll() as NSArray {
+            let interface = interface as! SCNetworkInterface
+            guard let name = SCNetworkInterfaceGetBSDName(interface), name as String == interfaceID,
+                  SCNetworkInterfaceGetInterfaceType(interface) == kSCNetworkInterfaceTypeEthernet else {
+                continue
+            }
+            
+            var active: Unmanaged<CFDictionary>?
+            guard SCNetworkInterfaceCopyMediaOptions(interface, nil, &active, nil, false),
+                  let media = active?.takeRetainedValue() as? [String: Any],
+                  let subType = media[kSCPropNetEthernetMediaSubType as String] as? String else {
+                return nil
+            }
+            
+            return ethernetTransmitRate(from: subType)
+        }
+        
+        return nil
     }
     
     private func readProcessBandwidth() -> Bandwidth {
@@ -474,7 +511,13 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
                let type = SCNetworkInterfaceGetInterfaceType(interface as! SCNetworkInterface),
                let displayName = SCNetworkInterfaceGetLocalizedDisplayName(interface as! SCNetworkInterface),
                let address = SCNetworkInterfaceGetHardwareAddressString(interface as! SCNetworkInterface) {
-                self.usage.interface = Network_interface(displayName: displayName as String, BSDName: bsdName as String, address: address as String)
+                self.variablesQueue.sync {
+                    if self._usage.interface?.BSDName != interfaceID {
+                        self._usage.interface = Network_interface(BSDName: interfaceID)
+                    }
+                    self._usage.interface?.displayName = displayName as String
+                    self._usage.interface?.address = address as String
+                }
                 found = true
                 
                 switch type {
@@ -530,16 +573,19 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         let interfaceID = self.interfaceID
         
         if let interface = CWWiFiClient.shared().interface(withName: interfaceID) {
-            self.requestWiFiLocationAuthorization(ifNeeded: interface.wlanChannel() != nil &&
-                (!isUsableSSID(interface.ssid()) || interface.bssid() == nil))
-            if let ssid = interface.ssid(), isUsableSSID(ssid) {
-                if ssid != self.usage.wifiDetails.ssid {
-                    self.resetWiFiDetailsFallback()
+            if self.usage.wifiLocationAuthorization == .authorized {
+                if let ssid = interface.ssid(), isUsableSSID(ssid) {
+                    if ssid != self.usage.wifiDetails.ssid {
+                        self.resetWiFiDetails()
+                    }
+                    self.usage.wifiDetails.ssid = ssid
                 }
-                self.usage.wifiDetails.ssid = ssid
-            }
-            if let bssid = interface.bssid() {
-                self.usage.wifiDetails.bssid = bssid
+                if let bssid = interface.bssid() {
+                    self.usage.wifiDetails.bssid = bssid
+                }
+            } else {
+                self.usage.wifiDetails.ssid = nil
+                self.usage.wifiDetails.bssid = nil
             }
             if let cc = interface.countryCode() {
                 self.usage.wifiDetails.countryCode = cc
@@ -560,125 +606,67 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
                 self.usage.wifiDetails.channelNumber = ch.channelNumber.description
             }
         }
-        
-        if !isUsableSSID(self.usage.wifiDetails.ssid) {
-            self.requestWiFiDetailsFallback(for: interfaceID)
+    }
+    
+    private func observeWiFiLocationAuthorization() {
+        if self.locationManager == nil {
+            let manager = CLLocationManager()
+            self.locationManager = manager
+            manager.delegate = self
+        }
+        if let manager = self.locationManager {
+            self.locationManagerDidChangeAuthorization(manager)
         }
     }
     
-    private func requestWiFiLocationAuthorization(ifNeeded: Bool) {
+    public func requestWiFiLocationAuthorization() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.active, self.usage.connectionType == .wifi else { return }
-            if self.locationManager == nil {
-                let manager = CLLocationManager()
-                self.locationManager = manager
-                manager.delegate = self
-            }
-            guard ifNeeded, let manager = self.locationManager else { return }
+            guard let self, self.active,
+                  self.wifiClient.interfaces()?.contains(where: { $0.interfaceName == self.interfaceID }) == true else { return }
+            self.observeWiFiLocationAuthorization()
+            guard let manager = self.locationManager else { return }
             switch manager.authorizationStatus {
             case .notDetermined:
-                guard !self.requestedLocationAuthorization else { return }
-                self.requestedLocationAuthorization = true
                 manager.requestWhenInUseAuthorization()
             case .denied, .restricted:
-                // Respect a denial of the system prompt in this session.
-                guard !self.requestedLocationAuthorization else { return }
-                self.showWiFiLocationPermissionAlert()
+                self.openWiFiLocationSettings()
             default:
                 break
             }
         }
     }
     
-    private func showWiFiLocationPermissionAlert() {
-        let key = "Network_locationPermissionAlertShown"
-        guard !Store.shared.bool(key: key, defaultValue: false) else { return }
-        
-        Store.shared.set(key: key, value: true)
-        
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = localizedString("Allow access to Wi-Fi details")
-        alert.informativeText = localizedString("Wi-Fi location permission description")
-        alert.addButton(withTitle: localizedString("Open Location Settings"))
-        alert.addButton(withTitle: localizedString("Cancel"))
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+    private func openWiFiLocationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
             NSWorkspace.shared.open(url)
         }
     }
     
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard manager.authorizationStatus != .notDetermined else { return }
+        let authorization: WiFiLocationAuthorization
+        switch manager.authorizationStatus {
+        case .notDetermined: authorization = .notDetermined
+        case .authorizedAlways, .authorizedWhenInUse: authorization = .authorized
+        default: authorization = .denied
+        }
         self.detailsQueue.async { [weak self] in
             guard let self, self.active else { return }
-            self.resetWiFiDetailsFallback()
+            let changed = self.variablesQueue.sync { () -> Bool in
+                guard self._usage.wifiLocationAuthorization != authorization else { return false }
+                self._usage.wifiLocationAuthorization = authorization
+                return true
+            }
+            guard changed else { return }
+            self.resetWiFiDetails()
             self.getWiFiDetails()
+            self.callback(self.usage)
         }
     }
     
-    private func resetWiFiDetailsFallback() {
+    private func resetWiFiDetails() {
         self.variablesQueue.sync {
-            self.wifiFallbackGeneration &+= 1
-            self.wifiFallbackNextAttempt = .distantPast
-            self.wifiFallbackRetryDelay = 30
             self._usage.wifiDetails.reset()
         }
-    }
-    
-    private func requestWiFiDetailsFallback(for interfaceID: String) {
-        guard self.active, !interfaceID.isEmpty else { return }
-        let generation: UInt? = self.variablesQueue.sync {
-            guard !self.wifiFallbackInProgress, Date() >= self.wifiFallbackNextAttempt,
-                  !isUsableSSID(self._usage.wifiDetails.ssid) else { return nil }
-            self.wifiFallbackInProgress = true
-            return self.wifiFallbackGeneration
-        }
-        guard let generation else { return }
-        
-        self.wifiFallbackQueue.async { [weak self] in
-            guard let self else { return }
-            let details = self.readWiFiDetailsFallback(for: interfaceID)
-            let active = self.active
-            let currentInterfaceID = self.interfaceID
-            self.variablesQueue.sync {
-                self.wifiFallbackInProgress = false
-                guard self.wifiFallbackGeneration == generation, active,
-                      currentInterfaceID == interfaceID, self._usage.connectionType == .wifi,
-                      self._usage.interface?.BSDName == interfaceID else { return }
-                if let details, isUsableSSID(details.ssid) {
-                    if !isUsableSSID(self._usage.wifiDetails.ssid) {
-                        self._usage.wifiDetails.ssid = details.ssid
-                        self._usage.wifiDetails.countryCode = details.countryCode
-                        self._usage.wifiDetails.standard = details.standard
-                    }
-                    self.wifiFallbackRetryDelay = 30
-                } else {
-                    self.wifiFallbackNextAttempt = Date().addingTimeInterval(self.wifiFallbackRetryDelay)
-                    self.wifiFallbackRetryDelay = min(self.wifiFallbackRetryDelay * 2, 300)
-                }
-            }
-        }
-    }
-    
-    private func readWiFiDetailsFallback(for interfaceID: String) -> Network_wifi? {
-        guard let output = self.systemProfilerAirport(timeout: 5),
-              let json = try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any],
-              let airport = (json["SPAirPortDataType"] as? [[String: Any]])?.first(where: { $0["spairport_airport_interfaces"] != nil }),
-              let interfaces = airport["spairport_airport_interfaces"] as? [[String: Any]],
-              let interface = interfaces.first(where: { $0["_name"] as? String == interfaceID }),
-              let network = interface["spairport_current_network_information"] as? [String: Any],
-              let ssid = network["_name"] as? String, isUsableSSID(ssid) else { return nil }
-        var details = Network_wifi()
-        details.ssid = ssid
-        details.countryCode = network["spairport_network_country_code"] as? String
-        details.standard = network["spairport_network_phymode"] as? String
-        return details
-    }
-    
-    private func systemProfilerAirport(timeout: TimeInterval) -> String? {
-        return process(path: "/usr/sbin/system_profiler", arguments: ["SPAirPortDataType", "-json"], timeout: timeout)
     }
     
     private func getLocalIP(_ pointer: UnsafeMutablePointer<ifaddrs>) {
@@ -844,8 +832,24 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     
     public func ssidDidChangeForWiFiInterface(withName interfaceName: String) {
         guard interfaceName == self.interfaceID else { return }
-        self.resetWiFiDetailsFallback()
+        self.resetWiFiDetails()
         self.getWiFiDetails()
+    }
+    
+    private func isUsableSSID(_ ssid: String?) -> Bool {
+        guard let ssid else { return false }
+        return !ssid.isEmpty && ssid != "<redacted>"
+    }
+    
+    private func ethernetTransmitRate(from mediaSubType: String) -> Double? {
+        let components = mediaSubType.lowercased().components(separatedBy: "base")
+        guard components.count == 2, !components[1].isEmpty else { return nil }
+        
+        let gigabits = components[0].hasSuffix("g")
+        let value = gigabits ? String(components[0].dropLast()) : components[0]
+        guard let rate = Double(value), rate.isFinite, rate > 0 else { return nil }
+        
+        return rate * (gigabits ? 1_000 : 1)
     }
 }
 
@@ -861,6 +865,7 @@ public class ProcessReader: Reader<[Network_Process]> {
     
     public override func setup() {
         self.popup = true
+        self.preview = true
     }
     
     public override func readValue() {

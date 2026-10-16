@@ -22,6 +22,10 @@ class ApplicationSettings: NSStackView {
         set { Store.shared.set(key: "temperature_units", value: newValue) }
     }
     
+    private var combinedModulesIcon: Bool {
+        get { Store.shared.bool(key: "CombinedModules_icon", defaultValue: false) }
+        set { Store.shared.set(key: "CombinedModules_icon", value: newValue) }
+    }
     private var combinedModulesSpacing: String {
         get { Store.shared.string(key: "CombinedModules_spacing", defaultValue: "none") }
         set { Store.shared.set(key: "CombinedModules_spacing", value: newValue) }
@@ -122,7 +126,11 @@ class ApplicationSettings: NSStackView {
         ]))
         
         var combinedRows: [PreferencesRow] = [
-            PreferencesRow(component: self.moduleSelector)
+            PreferencesRow(component: self.moduleSelector),
+            PreferencesRow(localizedString("Show icon instead of widgets"), component: switchView(
+                action: #selector(self.toggleCombinedModulesIcon),
+                state: self.combinedModulesIcon
+            ))
         ]
         modules.filter({ $0.available }).sorted(by: { $0.name < $1.name }).forEach { (m: Module) in
             combinedRows.append(PreferencesRow(
@@ -135,22 +143,23 @@ class ApplicationSettings: NSStackView {
             ))
         }
         combinedRows.append(contentsOf: [
-            PreferencesRow(localizedString("Spacing"), component: selectView(
+            PreferencesRow(localizedString("Spacing"), id: "combined_spacing", component: selectView(
                 action: #selector(self.toggleCombinedModulesSpacing),
                 items: CombinedModulesSpacings,
                 selected: self.combinedModulesSpacing
             )),
-            PreferencesRow(localizedString("Separator"), component: switchView(
+            PreferencesRow(localizedString("Separator"), id: "combined_separator", component: switchView(
                 action: #selector(self.toggleCombinedModulesSeparator),
                 state: self.combinedModulesSeparator
             )),
-            PreferencesRow(localizedString("Combined details"), component: switchView(
+            PreferencesRow(localizedString("Combined details"), id: "combined_popup", component: switchView(
                 action: #selector(self.toggleCombinedModulesPopup),
                 state: self.combinedModulesPopup
             ))
         ])
         self.combinedModulesView = PreferencesSection(combinedRows)
         scrollView.stackView.addArrangedSubview(self.combinedModulesView!)
+        self.updateCombinedModulesSettings()
         
         self.remoteControlBtn = switchView(
             action: #selector(self.toggleRemoteControlState),
@@ -380,6 +389,18 @@ class ApplicationSettings: NSStackView {
             items.append(KeyValue_t(key: "\(module)|\(id)", value: "Group \(id)"))
         }
         return items
+    }
+    
+    private func updateCombinedModulesSettings() {
+        for id in ["combined_spacing", "combined_separator", "combined_popup"] {
+            self.combinedModulesView?.setRowVisibility(id, newState: !self.combinedModulesIcon)
+        }
+    }
+    
+    @objc private func toggleCombinedModulesIcon(_ sender: NSControl) {
+        self.combinedModulesIcon = controlState(sender)
+        self.updateCombinedModulesSettings()
+        NotificationCenter.default.post(name: .moduleRearrange, object: nil, userInfo: nil)
     }
     
     @objc private func toggleCombinedModulesSpacing(_ sender: NSMenuItem) {

@@ -124,6 +124,9 @@ private class CombinedGroup: NSObject {
     private var popup: PopupWindow? = nil
     private let popupView: Popup
     
+    private var iconOnly: Bool {
+        Store.shared.bool(key: "CombinedModules_icon", defaultValue: false)
+    }
     private var spacing: CGFloat {
         CGFloat(Int(Store.shared.string(key: "CombinedModules_spacing", defaultValue: "")) ?? 0)
     }
@@ -186,6 +189,13 @@ private class CombinedGroup: NSObject {
         
         self.view.subviews.forEach({ $0.removeFromSuperview() })
         
+        if self.iconOnly {
+            self.view.addSubview(AppIcon())
+            self.view.setFrameSize(NSSize(width: AppIcon.size.width, height: self.view.frame.height))
+            item.length = AppIcon.size.width
+            return
+        }
+        
         let visibleModules = self.modules.filter({ !$0.menuBar.activeWidgets.isEmpty })
         var w: CGFloat = 0
         visibleModules.enumerated().forEach { (i, m) in
@@ -219,7 +229,7 @@ private class CombinedGroup: NSObject {
     }
 
     @objc private func handleClick() {
-        if self.combinedModulesPopup {
+        if self.iconOnly || self.combinedModulesPopup {
             self.togglePopup()
         } else {
             self.openModulePopup()

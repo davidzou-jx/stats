@@ -19,8 +19,16 @@ internal class UsageReader: Reader<Battery_Usage> {
     private var loop: CFRunLoop?
     
     private var usage: Battery_Usage = Battery_Usage()
+    private let readLock = NSLock()
+    
+    public override func setup() {
+        self.defaultInterval = 5
+    }
     
     deinit {
+        if let source = self.source {
+            CFRunLoopSourceInvalidate(source)
+        }
         if self.service != 0 {
             IOObjectRelease(self.service)
             self.service = 0
@@ -28,10 +36,12 @@ internal class UsageReader: Reader<Battery_Usage> {
     }
     
     public override func start() {
-        self.active = true
+        super.start()
+        guard self.source == nil else { return }
+        
         let context = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
         
-        self.source = IOPSNotificationCreateRunLoopSource({ (context) in
+        guard let source = IOPSNotificationCreateRunLoopSource({ (context) in
             guard let ctx = context else {
                 return
             }
@@ -40,24 +50,31 @@ internal class UsageReader: Reader<Battery_Usage> {
             if watcher.active {
                 watcher.read()
             }
-        }, context).takeRetainedValue()
+        }, context)?.takeRetainedValue() else {
+            return
+        }
         
+        self.source = source
         self.loop = RunLoop.current.getCFRunLoop()
         CFRunLoopAddSource(self.loop, source, .defaultMode)
-        
-        self.read()
     }
     
     public override func stop() {
+        super.stop()
         guard let runLoop = loop, let source = source else {
             return
         }
         
-        self.active = false
         CFRunLoopRemoveSource(runLoop, source, .defaultMode)
+        CFRunLoopSourceInvalidate(source)
+        self.source = nil
+        self.loop = nil
     }
     
     public override func readValue() {
+        self.readLock.lock()
+        defer { self.readLock.unlock() }
+        
         let psInfo = IOPSCopyPowerSourcesInfo().takeRetainedValue()
         let psList = IOPSCopyPowerSourcesList(psInfo).takeRetainedValue() as [CFTypeRef]
         
@@ -124,7 +141,7 @@ internal class UsageReader: Reader<Battery_Usage> {
         
         self.usage.current = self.getIntValue("Amperage" as CFString) ?? 0
         self.usage.voltage = self.getVoltage() ?? 0
-        self.usage.temperature = self.getTemperature() ?? 0
+        self.usage.temperature = self.getTemperature()
         
         var ACwatts: Int = 0
         if let ACDetails = IOPSCopyExternalPowerAdapterDetails() {
@@ -196,14 +213,27 @@ internal class UsageReader: Reader<Battery_Usage> {
     }
     
     private func getTemperature() -> Double? {
-        let sensors = ["TB1T", "TB2T"].compactMap { SMC.shared.getValue($0) }.filter { $0 > 0 }
+        if let value = IORegistryEntryCreateCFProperty(self.service, "Temperature" as CFString, kCFAllocatorDefault, 0),
+           let temperature = value.takeRetainedValue() as? Double, temperature.isFinite && temperature > 0 {
+            return temperature / 100.0
+        }
+        
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceNameMatching("AppleSmartBatteryPack"))
+        if service != 0 {
+            defer { IOObjectRelease(service) }
+            
+            if let value = IORegistryEntryCreateCFProperty(service, "BatteryData" as CFString, kCFAllocatorDefault, 0),
+               let batteryData = value.takeRetainedValue() as? [String: Any],
+               let temperature = batteryData["Temperature"] as? Double, temperature.isFinite && temperature > 0 {
+                return temperature / 100.0
+            }
+        }
+        
+        let sensors = ["TB1T", "TB2T"].compactMap { SMC.shared.getValue($0) }.filter { $0.isFinite && $0 > 0 }
         if !sensors.isEmpty {
             return sensors.reduce(0, +) / Double(sensors.count)
         }
-        if let value = IORegistryEntryCreateCFProperty(self.service, "Temperature" as CFString, kCFAllocatorDefault, 0),
-           let temperature = value.takeRetainedValue() as? Double {
-            return temperature / 100.0
-        }
+        
         return nil
     }
     
@@ -213,7 +243,7 @@ internal class UsageReader: Reader<Battery_Usage> {
         }
         return nil
     }
-
+    
     private func getAdapterDetails() -> [String: Any]? {
         if let adapterDetails = IORegistryEntryCreateCFProperty(service, "AdapterDetails" as CFString, kCFAllocatorDefault, 0) {
             return adapterDetails.takeRetainedValue() as? [String: Any]
