@@ -167,6 +167,7 @@ open class Module {
             popupSettings: self.popupView,
             notificationsSettings: self.notificationsView
         )
+        self.window?.setState(self.enabled)
         
         self.popup = PopupWindow(title: self.config.name, module: self.moduleType, view: self.popupView, visibilityCallback: self.popupVisibilityCallback)
     }
@@ -330,8 +331,6 @@ open class Module {
         }
         
         if !wasVisible || reopen {
-            NSApplication.shared.activate(ignoringOtherApps: true)
-            
             popup.contentView?.invalidateIntrinsicContentSize()
             
             let windowCenter = popup.contentView!.intrinsicContentSize.width / 2
@@ -349,7 +348,8 @@ open class Module {
             }
             
             popup.setFrameOrigin(NSPoint(x: x, y: y))
-            popup.makeKeyAndOrderFront(nil)
+            popup.orderFrontRegardless()
+            popup.makeKey()
         } else {
             popup.locked = false
             popup.openedBy = nil

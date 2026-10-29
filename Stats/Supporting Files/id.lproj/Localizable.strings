@@ -146,6 +146,7 @@
 "No notifications available in this module" = "Tidak ada notifikasi yang tersedia di modul ini"; // gemma4:31b
 "Open Calendar" = "Buka Kalender"; // translategemma:4b
 "Toggle the module" = "Alihkan modul"; // gemma4:31b
+"Preview is unavailable while module is disabled." = "Pratinjau tidak tersedia saat modul dinonaktifkan.";
 "Open System Stats" = "Buka System Stats"; // gemma4:31b
 "Close module settings" = "Tutup pengaturan modul"; // qwen3.8:27b
 
@@ -236,6 +237,7 @@
 "Constant color" = "Konstan"; // translategemma:4b
 "Custom..." = "Khusus...";
 "Icon widget" = "Widget ikon";
+"Animate icon" = "Animasikan ikon";
 
 // Module Kit
 "Open module settings" = "Buka pengaturan modul";

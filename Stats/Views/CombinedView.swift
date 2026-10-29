@@ -33,6 +33,7 @@ internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(listenForModuleRearrrange), name: .moduleRearrange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(listenCombinedModulesPopup), name: .combinedModulesPopup, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(listenForModule), name: .toggleModule, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(listenForPause), name: .pause, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(listenForCombinedGroupsChanged), name: .combinedGroupsChanged, object: nil)
         
         if CombinedGroups.shared.hasGroups() {
@@ -44,6 +45,7 @@ internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
         NotificationCenter.default.removeObserver(self, name: .moduleRearrange, object: nil)
         NotificationCenter.default.removeObserver(self, name: .combinedModulesPopup, object: nil)
         NotificationCenter.default.removeObserver(self, name: .toggleModule, object: nil)
+        NotificationCenter.default.removeObserver(self, name: .pause, object: nil)
         NotificationCenter.default.removeObserver(self, name: .combinedGroupsChanged, object: nil)
     }
     
@@ -61,7 +63,7 @@ internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
     
     private func reconfigure() {
         var desired: [Int: [Module]] = [:]
-        modules.filter({ $0.enabled }).forEach { (m: Module) in
+        modules.filter({ $0.enabled && !Store.shared.bool(key: "pause", defaultValue: false) }).forEach { (m: Module) in
             if let id = CombinedGroups.shared.groupID(for: m.name) {
                 desired[id, default: []].append(m)
             }
@@ -104,6 +106,10 @@ internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
         self.updateClickHandling()
     }
     
+    @objc private func listenForPause() {
+        DispatchQueue.main.async { self.reconfigure() }
+    }
+
     @objc private func listenForModule() {
         self.reconfigure()
     }
@@ -173,6 +179,7 @@ private class CombinedGroup: NSObject {
     }
     
     func disable() {
+        self.popup?.orderOut(nil)
         self.modules.forEach { (m: Module) in
             m.menuBar.widgets.forEach { w in
                 w.item.onClick = nil
@@ -274,8 +281,6 @@ private class CombinedGroup: NSObject {
         openedWindows.forEach({ $0.orderOut(nil) })
         
         if !wasVisible {
-            NSApplication.shared.activate(ignoringOtherApps: true)
-            
             popup.contentView?.invalidateIntrinsicContentSize()
             
             let windowCenter = popup.contentView!.intrinsicContentSize.width / 2
@@ -293,7 +298,8 @@ private class CombinedGroup: NSObject {
             }
             
             popup.setFrameOrigin(NSPoint(x: x, y: y))
-            popup.makeKeyAndOrderFront(nil)
+            popup.orderFrontRegardless()
+            popup.makeKey()
         } else {
             popup.orderOut(nil)
         }
@@ -349,6 +355,7 @@ private class Popup: NSStackView, Popup_p {
     
     deinit {
         NotificationCenter.default.removeObserver(self, name: .toggleModule, object: nil)
+        NotificationCenter.default.removeObserver(self, name: .pause, object: nil)
     }
     
     fileprivate func setModules(_ modules: [Module]) {
@@ -373,6 +380,7 @@ private class Popup: NSStackView, Popup_p {
             if let p = m.portal {
                 modulesHeight += p.height
                 self.addArrangedSubview(p)
+                p.widthAnchor.constraint(equalTo: self.widthAnchor).isActive = true
             }
         }
         

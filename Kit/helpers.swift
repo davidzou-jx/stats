@@ -200,19 +200,7 @@ public struct Units {
     }
     
     private func formatSpeedValue(_ value: Double) -> String {
-        let maximumFractionDigits: Int
-        switch value {
-        case 0:
-            maximumFractionDigits = 0
-        case ..<10:
-            maximumFractionDigits = 2
-        case ..<100:
-            maximumFractionDigits = 1
-        default:
-            maximumFractionDigits = 0
-        }
-        
-        return FormatterCache.shared.decimal(value, maximumFractionDigits: maximumFractionDigits) ?? String(format: "%.2f", value)
+        return FormatterCache.shared.decimal(value, fractionDigits: 2) ?? String(format: "%.2f", value)
     }
 }
 
@@ -1640,7 +1628,8 @@ public class StepperInput: NSStackView, NSTextFieldDelegate, PreferencesSwitchWi
                 selected: unit
             )
             self.addArrangedSubview(self.unitsView!)
-            self.widthAnchor.constraint(equalToConstant: 124).isActive = true
+            self.widthAnchor.constraint(greaterThanOrEqualToConstant: 124).isActive = true
+            self.valueView.widthAnchor.constraint(equalToConstant: 50).isActive = true
         }
     }
     
@@ -1788,6 +1777,9 @@ public class CPUStressTest {
         case .efficiency:
             self.queue = DispatchQueue.global(qos: .background)
             self.qos = QOS_CLASS_BACKGROUND
+        case .performance where (SystemKit.shared.device.info.cpu?.sCores ?? 0) > 0:
+            self.queue = DispatchQueue.global(qos: .utility)
+            self.qos = QOS_CLASS_UTILITY
         default:
             self.queue = DispatchQueue.global(qos: .userInteractive)
             self.qos = QOS_CLASS_USER_INTERACTIVE
@@ -1803,6 +1795,7 @@ public class CPUStressTest {
         switch self.type {
         case .efficiency: count = Int(cpu?.eCores ?? 2)
         case .super: count = Int(cpu?.sCores ?? 0)
+        case .performance: count = Int(cpu?.pCores ?? 4) + Int(cpu?.sCores ?? 0)
         default: count = Int(cpu?.pCores ?? 4)
         }
         self.workers.removeAll()

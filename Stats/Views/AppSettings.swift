@@ -228,7 +228,7 @@ class ApplicationSettings: NSStackView {
         
         let cpu = SystemKit.shared.device.info.cpu
         var tests: [PreferencesRow] = []
-        if (cpu?.eCores ?? 1) > 0 {
+        if (cpu?.eCores ?? 0) > 0 {
             tests.append(PreferencesRow(localizedString("Efficiency cores"), component: CPUeButton))
         }
         if (cpu?.pCores ?? 1) > 0 {
@@ -284,7 +284,7 @@ class ApplicationSettings: NSStackView {
         container.yPlacement = .center
         container.xPlacement = .center
         
-        let iconView: NSImageView = NSImageView(image: NSImage(named: NSImage.Name("AppIcon"))!)
+        let iconView: NSImageView = NSImageView(image: NSImage(named: NSImage.Name("Stats"))!)
         
         let statsName: NSTextField = TextView(frame: NSRect(x: 0, y: 0, width: view.frame.width, height: 22))
         statsName.alignment = .center
