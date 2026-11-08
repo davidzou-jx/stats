@@ -696,7 +696,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         }
         
         DispatchQueue.global(qos: .userInitiated).async {
-            let response = process(path: "/usr/bin/curl", arguments: ["-s", "-4", "--connect-timeout", "5", "--max-time", "10", "https://api.mac-stats.com/ip"], timeout: 12) ?? ""
+            let response = process(path: "/usr/bin/curl", arguments: ["-s", "-4", "--connect-timeout", "5", "--max-time", "10", "https://ip.mac-stats.com"], timeout: 12) ?? ""
             if !response.isEmpty, let data = response.data(using: .utf8),
                let addr = try? JSONDecoder().decode(Addr_s.self, from: data) {
                 if let ip = addr.ipv4, self.isIPv4(ip) {
@@ -708,7 +708,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
             }
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let response = process(path: "/usr/bin/curl", arguments: ["-s", "-6", "--connect-timeout", "5", "--max-time", "10", "https://api.mac-stats.com/ip"], timeout: 12) ?? ""
+            let response = process(path: "/usr/bin/curl", arguments: ["-s", "-6", "--connect-timeout", "5", "--max-time", "10", "https://ip.mac-stats.com"], timeout: 12) ?? ""
             if !response.isEmpty, let data = response.data(using: .utf8),
                let addr = try? JSONDecoder().decode(Addr_s.self, from: data) {
                 if let ip = addr.ipv6, !self.isIPv4(ip) {
@@ -799,7 +799,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
             return
         }
         
-        if Date() >= next {
+        if Date().timeIntervalSinceReferenceDate >= next.timeIntervalSinceReferenceDate {
             self.resetTotalNetworkUsage()
         }
     }

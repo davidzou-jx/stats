@@ -69,6 +69,14 @@ internal class UsageReader: Reader<RAM_Usage> {
             default: pressureValue = .normal
             }
             
+            var memoryLevel: Int32 = 0
+            var memoryLevelSize = MemoryLayout<Int32>.size
+            var pressurePercentage: Int? = nil
+            if sysctlbyname("kern.memorystatus_level", &memoryLevel, &memoryLevelSize, nil, 0) == 0,
+               memoryLevelSize == MemoryLayout<Int32>.size, (0...100).contains(memoryLevel) {
+                pressurePercentage = 100 - Int(memoryLevel)
+            }
+            
             var stringSize: size_t = MemoryLayout<xsw_usage>.size
             var swap: xsw_usage = xsw_usage()
             sysctlbyname("vm.swapusage", &swap, &stringSize, nil, 0)
@@ -91,7 +99,7 @@ internal class UsageReader: Reader<RAM_Usage> {
                     used: Double(swap.xsu_used),
                     free: Double(swap.xsu_avail)
                 ),
-                pressure: Pressure(level: pressureLevel, value: pressureValue),
+                pressure: Pressure(level: pressureLevel, value: pressureValue, percentage: pressurePercentage),
                 
                 swapins: swapins,
                 swapouts: swapouts
@@ -130,7 +138,10 @@ public class ProcessReader: Reader<[TopProcess]> {
         let arguments = self.combinedProcesses
             ? ["-l", "1", "-o", "mem", "-stats", "pid,command,mem"]
             : ["-l", "1", "-o", "mem", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,mem"]
-        guard let output = process(path: "/usr/bin/top", arguments: arguments) else { return }
+        let command = runCommand(path: "/usr/bin/top", arguments: arguments)
+        guard command.succeeded, !command.output.isEmpty else { return }
+        // top may truncate a multibyte process name at its column boundary.
+        let output = String(decoding: command.output, as: UTF8.self)
 
         var processes: [TopProcess] = []
         output.enumerateLines { (line, _) in

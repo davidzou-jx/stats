@@ -35,6 +35,7 @@ public class StackWidget: WidgetWrapper {
     private var alignmentState: String = "left"
     
     private var values: [Stack_t] = []
+    private var stickyWidths: [String: CGFloat] = [:]
     private let textCache = WidgetTextCache(limit: 256)
     
     private var oneRowWidth: CGFloat = 45
@@ -180,7 +181,9 @@ public class StackWidget: WidgetWrapper {
         
         var width: CGFloat = self.oneRowWidth
         if !fixedSizeState {
-            width = entry.width.rounded(.up) + 1
+            let key = "one|\(element.key)"
+            width = max(entry.width.rounded(.up) + 1, self.stickyWidths[key] ?? 0)
+            self.stickyWidths[key] = width
         }
         
         let rect = CGRect(x: x, y: (Constants.Widget.height-13)/2, width: width, height: 13)
@@ -221,7 +224,10 @@ public class StackWidget: WidgetWrapper {
         if !fixedSizeState {
             let firstRowWidth = top.width
             let secondRowWidth = bottom?.width ?? 0
-            width = max(18, max(firstRowWidth, secondRowWidth)).rounded(.up) + 1
+            let key = "two|\(topElement.key)|\(bottomElement?.key ?? "")"
+            let measured = max(18, max(firstRowWidth, secondRowWidth)).rounded(.up) + 1
+            width = max(measured, self.stickyWidths[key] ?? 0)
+            self.stickyWidths[key] = width
         }
         
         top.string.draw(with: CGRect(x: x, y: rowHeight+1, width: width, height: rowHeight))
