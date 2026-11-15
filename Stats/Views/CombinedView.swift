@@ -14,6 +14,7 @@ import Kit
 
 internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
     private var groups: [Int: CombinedGroup] = [:]
+    private var summaryValues: [ModuleType: Double] = [:]
     
     override init() {
         super.init()
@@ -26,6 +27,13 @@ internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
                     DispatchQueue.main.async(execute: {
                         s.recalculateAll()
                     })
+                }
+            }
+            m.summaryCallback = { [weak self] module, value in
+                guard let self else { return }
+                self.summaryValues[module] = value
+                for group in self.groups.values where group.modules.contains(where: { $0.moduleType == module }) {
+                    group.setSummaryValue(for: module, with: value)
                 }
             }
         }
@@ -84,6 +92,9 @@ internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
                 group.setModules(mods)
                 group.enable()
             }
+            for module in mods {
+                self.groups[id]?.setSummaryValue(for: module.moduleType, with: self.summaryValues[module.moduleType])
+            }
         }
     }
     
@@ -129,9 +140,11 @@ private class CombinedGroup: NSObject {
     private var view: NSView = NSView(frame: NSRect(x: 0, y: 0, width: 0, height: Constants.Widget.height))
     private var popup: PopupWindow? = nil
     private let popupView: Popup
+    private var clickMonitor: Any?
+    private let summary = CombinedSummaryWidget()
     
     private var iconOnly: Bool {
-        Store.shared.bool(key: "CombinedModules_icon", defaultValue: false)
+        CombinedModulesWidget.current == .icon
     }
     private var spacing: CGFloat {
         CGFloat(Int(Store.shared.string(key: "CombinedModules_spacing", defaultValue: "")) ?? 0)
@@ -143,11 +156,30 @@ private class CombinedGroup: NSObject {
         Store.shared.bool(key: "CombinedModules_popup", defaultValue: true)
     }
     
+    private var combinedModulesAlternateDetails: Bool {
+        get { Store.shared.bool(key: "CombinedModules_alternateDetails", defaultValue: true) }
+        set { Store.shared.set(key: "CombinedModules_alternateDetails", value: newValue) }
+    }
+    private var combinedModulesModifierKeys: [UInt16] {
+        get { Store.shared.array(key: "CombinedModules_modifierKeys", defaultValue: [58]) as? [UInt16] ?? [58] }
+        set { Store.shared.set(key: "CombinedModules_modifierKeys", value: newValue) }
+    }
+    
     init(id: Int) {
         self.id = id
         self.popupView = Popup(modules: [])
         super.init()
         self.popup = PopupWindow(title: "Combined group \(id)", module: .combined, view: self.popupView) { _ in }
+        self.clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            return self.handleAlternateClick(event)
+        }
+    }
+
+    deinit {
+        if let monitor = self.clickMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
     }
     
     func setModules(_ modules: [Module]) {
@@ -193,6 +225,12 @@ private class CombinedGroup: NSObject {
     
     func recalculate() {
         guard let item = self.menuBarItem else { return }
+        item.button?.toolTip = "\(localizedString("Combined modules")) \(self.id)"
+        item.button?.setAccessibilityLabel(item.button?.toolTip)
+        if CombinedModulesWidget.current.isSummaryWidget {
+            self.updateSummary()
+            return
+        }
         
         self.view.subviews.forEach({ $0.removeFromSuperview() })
         
@@ -221,6 +259,44 @@ private class CombinedGroup: NSObject {
         item.length = w
     }
     
+    func setSummaryValue(for module: ModuleType, with value: Double?) {
+        self.summary.setValue(for: module, with: value)
+        if CombinedModulesWidget.current.isSummaryWidget {
+            self.updateSummary()
+        }
+    }
+
+    private func updateSummary() {
+        guard self.menuBarItem != nil else { return }
+        let list = self.modules.filter({ $0.config.hasSummary })
+        
+        if list.isEmpty {
+            self.view.subviews.forEach({ $0.removeFromSuperview() })
+            self.view.addSubview(AppIcon())
+            self.view.setFrameSize(NSSize(width: AppIcon.size.width, height: self.view.frame.height))
+            if self.menuBarItem?.length != AppIcon.size.width {
+                self.menuBarItem?.length = AppIcon.size.width
+            }
+            self.menuBarItem?.button?.toolTip = localizedString("Combined modules")
+            self.menuBarItem?.button?.setAccessibilityLabel(localizedString("Combined modules"))
+            return
+        }
+        
+        if self.summary.superview == nil {
+            self.view.subviews.forEach({ $0.removeFromSuperview() })
+            self.view.addSubview(self.summary)
+        }
+        
+        self.summary.update(list)
+        self.view.setFrameSize(self.summary.frame.size)
+        if self.menuBarItem?.length != self.summary.frame.width {
+            self.menuBarItem?.length = self.summary.frame.width
+        }
+        
+        self.menuBarItem?.button?.toolTip = self.summary.toolTip
+        self.menuBarItem?.button?.setAccessibilityLabel(self.summary.toolTip)
+    }
+    
     func updateClickHandling() {
         guard let item = self.menuBarItem else { return }
         
@@ -236,11 +312,36 @@ private class CombinedGroup: NSObject {
     }
 
     @objc private func handleClick() {
-        if self.iconOnly || self.combinedModulesPopup {
+        if CombinedModulesWidget.current != .widgets || self.combinedModulesPopup {
             self.togglePopup()
         } else {
             self.openModulePopup()
         }
+    }
+    
+    private func handleAlternateClick(_ event: NSEvent) -> NSEvent? {
+        guard let window = self.menuBarItem?.button?.window, event.window == window,
+              CombinedModulesWidget.current == .widgets, self.combinedModulesAlternateDetails else { return event }
+        
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        guard flags.isDisjoint(with: [.maskControl, .maskCommand]) else { return event }
+        
+        let keys = self.combinedModulesModifierKeys
+        let matches = !keys.isEmpty && keys.allSatisfy { key in
+            switch key {
+            case 60: return flags.contains(.maskShift)
+            case 58: return flags.contains(.maskAlternate)
+            default: return false
+            }
+        }
+        guard matches else { return event }
+        
+        if self.combinedModulesPopup {
+            self.openModulePopup()
+        } else {
+            self.togglePopup()
+        }
+        return nil
     }
     
     private func openModulePopup() {
@@ -303,6 +404,140 @@ private class CombinedGroup: NSObject {
         } else {
             popup.orderOut(nil)
         }
+    }
+}
+
+private class CombinedSummaryWidget: NSView {
+    private var values: [(ModuleType, Double?)] = []
+    
+    private var color: NSColor { self.isDarkMode ? .white : .black }
+    
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        
+        switch CombinedModulesWidget.current {
+        case .rings: self.drawRings()
+        case .dial: self.drawDial()
+        default: self.drawBars()
+        }
+    }
+    
+    private func color(for value: Double?, moduleType: ModuleType) -> NSColor {
+        guard let value else { return self.color }
+        return (moduleType == .battery ? value < 0.1 : value > 0.9) ? .systemRed : self.color
+    }
+    
+    private func drawBars() {
+        let height: CGFloat = min(16, self.bounds.height - 4)
+        let width = CGFloat(self.values.count) * 6 - 2
+        let origin = ((self.bounds.width - width) / 2).rounded()
+        let y = ((self.bounds.height - height) / 2).rounded()
+        
+        for (i, (module, value)) in self.values.enumerated() {
+            let color = self.color(for: value, moduleType: module)
+            let rect = NSRect(x: origin + CGFloat(i) * 6, y: y, width: 4, height: height)
+            let track = NSBezierPath(roundedRect: rect, xRadius: 1, yRadius: 1)
+            color.withAlphaComponent(0.25).setFill()
+            track.fill()
+            
+            if let value, value > 0 {
+                let fill = NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: height * CGFloat(value))
+                NSGraphicsContext.saveGraphicsState()
+                track.addClip()
+                color.setFill()
+                NSBezierPath(rect: fill).fill()
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+    }
+    
+    private func drawRings() {
+        guard !self.values.isEmpty else { return }
+        let diameter = min(20, self.bounds.height - 2)
+        let spacing = min(3, diameter / (CGFloat(self.values.count) * 2))
+        let lineWidth = spacing - 0.5
+        let center = NSPoint(x: self.bounds.midX, y: self.bounds.midY)
+        
+        for (i, (module, value)) in self.values.enumerated() {
+            let color = self.color(for: value, moduleType: module)
+            let radius = (diameter - lineWidth) / 2 - CGFloat(i) * spacing
+            let track = NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            track.lineWidth = lineWidth
+            color.withAlphaComponent(0.25).setStroke()
+            track.stroke()
+            
+            if let value, value > 0 {
+                color.setStroke()
+                if value == 1 {
+                    track.stroke()
+                } else {
+                    let fill = NSBezierPath()
+                    fill.lineWidth = lineWidth
+                    fill.lineCapStyle = .round
+                    fill.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - CGFloat(value) * 360, clockwise: true)
+                    fill.stroke()
+                }
+            }
+        }
+    }
+    
+    private func drawDial() {
+        guard !self.values.isEmpty else { return }
+        let lineWidth: CGFloat = 2.5
+        let radius = (min(20, self.bounds.height - 2) - lineWidth) / 2
+        let center = NSPoint(x: self.bounds.midX, y: self.bounds.midY)
+        let segment = 360 / CGFloat(self.values.count)
+        let gap: CGFloat = self.values.count > 1 ? 32 : 0
+        
+        for (i, (module, value)) in self.values.enumerated() {
+            let color = self.color(for: value, moduleType: module)
+            let start = 90 - CGFloat(i) * segment - gap / 2
+            let length = segment - gap
+            let track = NSBezierPath()
+            track.lineWidth = lineWidth
+            track.lineCapStyle = .round
+            track.appendArc(withCenter: center, radius: radius, startAngle: start, endAngle: start - length, clockwise: true)
+            color.withAlphaComponent(0.25).setStroke()
+            track.stroke()
+            
+            if let value, value > 0 {
+                let fill = NSBezierPath()
+                fill.lineWidth = lineWidth
+                fill.lineCapStyle = .round
+                fill.appendArc(withCenter: center, radius: radius, startAngle: start, endAngle: start - length * CGFloat(value), clockwise: true)
+                color.setStroke()
+                fill.stroke()
+            }
+        }
+    }
+    
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        self.needsDisplay = true
+    }
+    
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    
+    fileprivate func setValue(for module: ModuleType, with value: Double?) {
+        let value = value.flatMap({ $0.isFinite ? min(max($0, 0), 1) : nil })
+        if let index = self.values.firstIndex(where: { $0.0 == module }) {
+            self.values[index].1 = value
+        } else {
+            self.values.append((module, value))
+        }
+    }
+    
+    fileprivate func update(_ list: [Module]) {
+        self.values = list.map { module in
+            (module.moduleType, self.values.first(where: { $0.0 == module.moduleType })?.1)
+        }
+        let width: CGFloat = CombinedModulesWidget.current == .bars ? max(22, CGFloat(self.values.count) * 6 + 2) : 22
+        self.setFrameSize(NSSize(width: width, height: Constants.Widget.height))
+        self.toolTip = list.map { module in
+            let value = self.values.first(where: { $0.0 == module.moduleType })?.1.map({ "\(Int($0 * 100))%" }) ?? localizedString("Unknown")
+            return "\(localizedString(module.name)): \(value)"
+        }.joined(separator: "\n")
+        self.needsDisplay = true
     }
 }
 

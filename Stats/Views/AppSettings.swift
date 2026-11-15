@@ -22,10 +22,6 @@ class ApplicationSettings: NSStackView {
         set { Store.shared.set(key: "temperature_units", value: newValue) }
     }
     
-    private var combinedModulesIcon: Bool {
-        get { Store.shared.bool(key: "CombinedModules_icon", defaultValue: false) }
-        set { Store.shared.set(key: "CombinedModules_icon", value: newValue) }
-    }
     private var combinedModulesSpacing: String {
         get { Store.shared.string(key: "CombinedModules_spacing", defaultValue: "none") }
         set { Store.shared.set(key: "CombinedModules_spacing", value: newValue) }
@@ -37,6 +33,15 @@ class ApplicationSettings: NSStackView {
     private var combinedModulesPopup: Bool {
         get { Store.shared.bool(key: "CombinedModules_popup", defaultValue: true) }
         set { Store.shared.set(key: "CombinedModules_popup", value: newValue) }
+    }
+    
+    private var combinedModulesAlternateDetails: Bool {
+        get { Store.shared.bool(key: "CombinedModules_alternateDetails", defaultValue: true) }
+        set { Store.shared.set(key: "CombinedModules_alternateDetails", value: newValue) }
+    }
+    private var combinedModulesModifierKeys: [UInt16] {
+        get { Store.shared.array(key: "CombinedModules_modifierKeys", defaultValue: [58]) as? [UInt16] ?? [58] }
+        set { Store.shared.set(key: "CombinedModules_modifierKeys", value: newValue) }
     }
     
     private var systemWidgetsUpdatesState: Bool {
@@ -127,9 +132,10 @@ class ApplicationSettings: NSStackView {
         
         var combinedRows: [PreferencesRow] = [
             PreferencesRow(component: self.moduleSelector),
-            PreferencesRow(localizedString("Show icon instead of widgets"), component: switchView(
-                action: #selector(self.toggleCombinedModulesIcon),
-                state: self.combinedModulesIcon
+            PreferencesRow(localizedString("Menu bar"), component: selectView(
+                action: #selector(self.toggleCombinedModulesWidget),
+                items: CombinedModulesWidget.all,
+                selected: CombinedModulesWidget.current.rawValue
             ))
         ]
         modules.filter({ $0.available }).sorted(by: { $0.name < $1.name }).forEach { (m: Module) in
@@ -155,6 +161,15 @@ class ApplicationSettings: NSStackView {
             PreferencesRow(localizedString("Combined details"), id: "combined_popup", component: switchView(
                 action: #selector(self.toggleCombinedModulesPopup),
                 state: self.combinedModulesPopup
+            )),
+            PreferencesRow(localizedString("Alternate details on click"), id: "combined_alternate", component: switchView(
+                action: #selector(self.toggleCombinedModulesAlternateDetails),
+                state: self.combinedModulesAlternateDetails
+            )),
+            PreferencesRow(localizedString("Keyboard shortcut"), localizedString("Hold Option or Shift, or both."), id: "combined_modifiers", component: KeyboardShartcutView(
+                callback: self.setCombinedModulesModifierKeys,
+                value: self.combinedModulesModifierKeys,
+                modifierKeys: [58, 60]
             ))
         ])
         self.combinedModulesView = PreferencesSection(combinedRows)
@@ -394,13 +409,16 @@ class ApplicationSettings: NSStackView {
     }
     
     private func updateCombinedModulesSettings() {
-        for id in ["combined_spacing", "combined_separator", "combined_popup"] {
-            self.combinedModulesView?.setRowVisibility(id, newState: !self.combinedModulesIcon)
+        let widgets = CombinedModulesWidget.current == .widgets
+        for id in ["combined_spacing", "combined_separator", "combined_popup", "combined_alternate"] {
+            self.combinedModulesView?.setRowVisibility(id, newState: widgets)
         }
+        self.combinedModulesView?.setRowVisibility("combined_modifiers", newState: widgets && self.combinedModulesAlternateDetails)
     }
     
-    @objc private func toggleCombinedModulesIcon(_ sender: NSControl) {
-        self.combinedModulesIcon = controlState(sender)
+    @objc private func toggleCombinedModulesWidget(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String, let widget = CombinedModulesWidget(rawValue: key) else { return }
+        CombinedModulesWidget.current = widget
         self.updateCombinedModulesSettings()
         NotificationCenter.default.post(name: .moduleRearrange, object: nil, userInfo: nil)
     }
@@ -419,6 +437,15 @@ class ApplicationSettings: NSStackView {
     @objc private func toggleCombinedModulesPopup(_ sender: NSButton) {
         self.combinedModulesPopup = sender.state == NSControl.StateValue.on
         NotificationCenter.default.post(name: .combinedModulesPopup, object: nil, userInfo: nil)
+    }
+    
+    @objc private func toggleCombinedModulesAlternateDetails(_ sender: NSButton) {
+        self.combinedModulesAlternateDetails = sender.state == NSControl.StateValue.on
+        self.updateCombinedModulesSettings()
+    }
+    
+    private func setCombinedModulesModifierKeys(_ binding: [UInt16]) {
+        self.combinedModulesModifierKeys = binding
     }
     
     @objc private func toggleMenuBarPosition(_ sender: NSButton) {

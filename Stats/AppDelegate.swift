@@ -168,6 +168,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     
     private func showSettingsIfNoActiveWidgets() {
         if self.pauseState { return }
+        if CombinedModulesWidget.current != .widgets,
+           modules.contains(where: { $0.enabled && $0.available && CombinedGroups.shared.groupID(for: $0.name) != nil }) { return }
         let hasActive = modules.contains(where: { $0.enabled != false && $0.available != false && !$0.menuBar.widgets.filter({ $0.isActive }).isEmpty })
         if hasActive { return }
         self.ensureSettingsWindow().setIsVisible(true)
