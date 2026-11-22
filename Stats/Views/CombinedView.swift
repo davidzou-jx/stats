@@ -169,7 +169,6 @@ private class CombinedGroup: NSObject {
         self.id = id
         self.popupView = Popup(modules: [])
         super.init()
-        self.popup = PopupWindow(title: "Combined group \(id)", module: .combined, view: self.popupView) { _ in }
         self.clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             guard let self else { return event }
             return self.handleAlternateClick(event)
@@ -376,7 +375,11 @@ private class CombinedGroup: NSObject {
     }
 
     private func togglePopup() {
-        guard let item = self.menuBarItem, let popup = self.popup, let window = item.button?.window else { return }
+        guard let item = self.menuBarItem, let window = item.button?.window else { return }
+        if self.popup == nil {
+            self.popup = PopupWindow(title: "Combined group \(self.id)", module: .combined, view: self.popupView) { _ in }
+        }
+        guard let popup = self.popup else { return }
         let wasVisible = popup.isVisible
         let openedWindows = NSApplication.shared.windows.compactMap({ $0 as? PopupWindow }).filter({ $0 !== popup })
         openedWindows.forEach({ $0.orderOut(nil) })
@@ -581,7 +584,7 @@ private class Popup: NSStackView, Popup_p {
         
         self.reinit()
         
-        NotificationCenter.default.addObserver(self, selector: #selector(reinit), name: .toggleModule, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.reinit), name: .toggleModule, object: nil)
     }
     
     required init?(coder: NSCoder) {

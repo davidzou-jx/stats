@@ -371,7 +371,7 @@ private func driveDetails(_ disk: DADisk, removableState: Bool) -> drive? {
                     return nil
                 }
             }
-            if d.mediaName == "" {
+            if d.mediaName.isEmpty {
                 if let mediaName = dict[kDADiskDescriptionMediaNameKey as String] as? String {
                     d.mediaName = mediaName
                     if d.mediaName == "Recovery" {
@@ -393,7 +393,7 @@ private func driveDetails(_ disk: DADisk, removableState: Bool) -> drive? {
                         d.root = components.count == 1
                         
                         if components.count > 1 && components[1] == "Volumes" {
-                            if let name: String = url.lastPathComponent, name != "" {
+                            if let name: String = url.lastPathComponent, !name.isEmpty {
                                 d.mediaName = name
                             }
                         }
@@ -415,7 +415,7 @@ private func driveDetails(_ disk: DADisk, removableState: Bool) -> drive? {
     if d.path == nil {
         return nil
     }
-    if d.uuid == "" || d.uuid == "00000000-0000-0000-0000-000000000000" {
+    if d.uuid.isEmpty || d.uuid == "00000000-0000-0000-0000-000000000000" {
         d.uuid = d.BSDName
     }
     

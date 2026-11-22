@@ -679,40 +679,40 @@ public class SpeedWidget: WidgetWrapper {
 
     public override func settings() -> NSView {
         let view = SettingsContainerView()
-
-        let valueAlignment = selectView(
+        
+        let valueAlignment = self.selectView(
             action: #selector(self.toggleValueAlignment),
             items: Alignments,
             selected: self.valueAlignmentState
         )
         valueAlignment.isEnabled = self.valueState
         self.valueAlignmentView = valueAlignment
-
-        let iconAlignment = selectView(
+        
+        let iconAlignment = self.selectView(
             action: #selector(self.toggleIconAlignment),
             items: Alignments.filter({ $0.key != "center" }),
             selected: self.iconAlignmentState
         )
         iconAlignment.isEnabled = self.icon != "none"
         self.iconAlignmentView = iconAlignment
-
-        let iconColor = selectView(
+        
+        let iconColor = self.selectView(
             action: #selector(self.toggleIconColor),
             items: SpeedPictogramColor.filter({ $0.key != "none" }),
             selected: self.iconColorState
         )
         iconColor.isEnabled = self.icon != "none"
         self.iconColorView = iconColor
-
-        let valueColor = selectView(
+        
+        let valueColor = self.selectView(
             action: #selector(self.toggleValueColor),
             items: SpeedPictogramColor,
             selected: self.valueColorState
         )
         valueColor.isEnabled = self.valueState
         self.valueColorView = valueColor
-
-        let displayMode = selectView(
+        
+        let displayMode = self.selectView(
             action: #selector(self.changeDisplayMode),
             items: SensorsWidgetMode.filter({
                 $0.key == "oneRow" || $0.key == "twoRows"

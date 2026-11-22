@@ -280,10 +280,10 @@ open class Reader<T: Codable>: NSObject, ReaderInternal_p {
     
     public func sleepMode(state: Bool) {
         guard state != self.sleep else { return }
-
+        
         debug("Sleep mode: \(state ? "on" : "off")", log: self.log)
         self.sleep = state
-
+        
         if state {
             if self.locked {
                 self.pause()
