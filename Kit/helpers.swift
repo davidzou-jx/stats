@@ -263,7 +263,7 @@ public class LabelField: NSTextField {
 }
 
 public class ValueField: NSTextField {
-    public init(frame: NSRect = NSRect.zero, _ value: String = "") {
+    public init(frame: NSRect = NSRect.zero, _ value: String = "", size: CGFloat = 13) {
         super.init(frame: frame)
         
         self.isEditable = false
@@ -276,7 +276,7 @@ public class ValueField: NSTextField {
         self.stringValue = value
         self.textColor = .textColor
         self.alignment = .trailing
-        self.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        self.font = NSFont.systemFont(ofSize: size, weight: .medium)
         
         self.cell?.usesSingleLineMode = true
     }
@@ -290,10 +290,11 @@ public class StatusBadgeView: NSStackView {
     private var status: Bool?
     private let ok: String
     private let notOk: String
+    private let minimumWidth: CGFloat
     private let labelField: NSTextField = LabelField("")
     
     public override var intrinsicContentSize: CGSize {
-        return CGSize(width: self.bounds.width, height: self.bounds.height)
+        return CGSize(width: max(self.minimumWidth, self.labelField.intrinsicContentSize.width + 8), height: self.bounds.height)
     }
     
     private var color: CGColor {
@@ -309,10 +310,11 @@ public class StatusBadgeView: NSStackView {
         return ""
     }
     
-    public init(frame: NSRect = NSRect(origin: .zero, size: NSSize(width: 50, height: 14)), _ status: Bool? = nil, ok: String = "UP", notOk: String = "DOWN") {
+    public init(frame: NSRect = NSRect(origin: .zero, size: NSSize(width: 50, height: 14)), _ status: Bool? = nil, ok: String = "Up", notOk: String = "Down") {
         self.status = status
         self.ok = ok
         self.notOk = notOk
+        self.minimumWidth = frame.width
         
         super.init(frame: frame)
         
@@ -340,6 +342,7 @@ public class StatusBadgeView: NSStackView {
         guard self.status != value else { return }
         self.status = value
         self.labelField.stringValue = self.label
+        self.invalidateIntrinsicContentSize()
         self.layer?.backgroundColor = self.color
     }
 }
@@ -379,29 +382,22 @@ public func separatorView(_ title: String, origin: NSPoint = NSPoint(x: 0, y: 0)
     let view: NSView = NSView(frame: NSRect(x: origin.x, y: origin.y, width: width, height: 30))
     view.heightAnchor.constraint(equalToConstant: view.bounds.height).isActive = true
     
-    let labelView: NSTextField = NSTextField(labelWithString: "")
+    let labelView = NSTextField(labelWithString: title)
     labelView.translatesAutoresizingMaskIntoConstraints = false
     labelView.alignment = .center
-    labelView.isBezeled = false
-    labelView.isEditable = false
-    labelView.drawsBackground = false
-    labelView.attributedStringValue = NSAttributedString(string: title.uppercased(), attributes: [
-        .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-        .foregroundColor: NSColor.tertiaryLabelColor,
-        .kern: 1.0
-    ])
+    labelView.font = .systemFont(ofSize: 11)
+    labelView.textColor = .secondaryLabelColor
+    labelView.alphaValue = 0.65
     labelView.setContentHuggingPriority(.required, for: .horizontal)
     labelView.setContentCompressionResistancePriority(.required, for: .horizontal)
     
-    let leftLine: NSView = NSView()
+    let leftLine = NSBox()
     leftLine.translatesAutoresizingMaskIntoConstraints = false
-    leftLine.wantsLayer = true
-    leftLine.layer?.backgroundColor = NSColor.separatorColor.cgColor
+    leftLine.boxType = .separator
     
-    let rightLine: NSView = NSView()
+    let rightLine = NSBox()
     rightLine.translatesAutoresizingMaskIntoConstraints = false
-    rightLine.wantsLayer = true
-    rightLine.layer?.backgroundColor = NSColor.separatorColor.cgColor
+    rightLine.boxType = .separator
     
     view.addSubview(leftLine)
     view.addSubview(labelView)
@@ -424,30 +420,6 @@ public func separatorView(_ title: String, origin: NSPoint = NSPoint(x: 0, y: 0)
     ])
     
     return view
-}
-
-public func popupBadgeRow(_ view: NSView? = nil, title: String, status: Bool? = nil, ok: String = "UP", notOk: String = "DOWN") -> (LabelField, StatusBadgeView, NSView) {
-    let width = view?.frame.width ?? 0
-    let height: CGFloat = 22
-    let rowView: NSView = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-    
-    let labelWidth = title.widthOfString(usingFont: .systemFont(ofSize: 12, weight: .regular)) + 4
-    let labelView: LabelField = LabelField(frame: NSRect(x: isRTL ? width - labelWidth : 0, y: (height-16)/2, width: labelWidth, height: 16), title)
-    
-    let badgeView = StatusBadgeView(frame: NSRect(x: isRTL ? 0 : rowView.frame.width - 50, y: (height-14)/2, width: 50, height: 14), status, ok: ok, notOk: notOk)
-    badgeView.autoresizingMask = isRTL ? [.maxXMargin] : [.minXMargin]
-    
-    rowView.addSubview(labelView)
-    rowView.addSubview(badgeView)
-    
-    if let view = view as? NSStackView {
-        rowView.heightAnchor.constraint(equalToConstant: rowView.bounds.height).isActive = true
-        view.addArrangedSubview(rowView)
-    } else if let view {
-        view.addSubview(rowView)
-    }
-    
-    return (labelView, badgeView, rowView)
 }
 
 public func popupRow(_ view: NSView? = nil, title: String, value: String, multiline: Bool = false) -> (LabelField, ValueField, NSView) {
@@ -551,7 +523,7 @@ public func portalWithColorRow(_ v: NSStackView, color: NSColor, title: String) 
     return (colorView, valueView)
 }
 
-public func previewBadgeRow(_ view: NSStackView?, title: String, status: Bool? = nil) -> StatusBadgeView {
+public func previewBadgeRow(_ view: NSStackView?, title: String, status: Bool? = nil, ok: String = "Up", notOk: String = "Down") -> StatusBadgeView {
     let row: NSStackView = NSStackView(frame: NSRect.zero)
     row.heightAnchor.constraint(equalToConstant: 22).isActive = true
     row.orientation = .horizontal
@@ -561,7 +533,7 @@ public func previewBadgeRow(_ view: NSStackView?, title: String, status: Bool? =
     let labelView: LabelField = LabelField(title)
     labelView.font = NSFont.systemFont(ofSize: 11, weight: .regular)
     
-    let badgeView = StatusBadgeView(status)
+    let badgeView = StatusBadgeView(status, ok: ok, notOk: notOk)
     
     row.addArrangedSubview(labelView)
     row.addArrangedSubview(NSView())
@@ -2088,16 +2060,11 @@ public class SeparatorView: NSStackView {
         self.spacing = Constants.Popup.margins
         self.translatesAutoresizingMaskIntoConstraints = false
         
-        let labelView: NSTextField = NSTextField(labelWithString: "")
+        let labelView: NSTextField = NSTextField(labelWithString: label)
         labelView.alignment = .center
-        labelView.isBezeled = false
-        labelView.isEditable = false
-        labelView.drawsBackground = false
-        labelView.attributedStringValue = NSAttributedString(string: label.uppercased(), attributes: [
-            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-            .foregroundColor: NSColor.tertiaryLabelColor,
-            .kern: 1.0
-        ])
+        labelView.font = .systemFont(ofSize: 11)
+        labelView.textColor = .secondaryLabelColor
+        labelView.alphaValue = 0.65
         labelView.setContentHuggingPriority(.required, for: .horizontal)
         labelView.setContentCompressionResistancePriority(.required, for: .horizontal)
         
@@ -2173,5 +2140,102 @@ public struct UserContext {
             }
         }
         return CFPreferencesCopyAppValue("NSStatusItem Visible FocusModes" as CFString, "com.apple.controlcenter" as CFString) as? Bool ?? false
+    }
+}
+
+public class PopupDashboardDetailsRow: NSStackView {
+    public let valueView: NSTextField
+    
+    public init(icon: String? = nil, title: String? = nil, dafaultValue: String = "") {
+        self.valueView = NSTextField(labelWithString: dafaultValue)
+        super.init(frame: NSRect.zero)
+        
+        self.orientation = .horizontal
+        self.alignment = .centerY
+        self.spacing = Constants.Popup.margins
+        
+        if let icon, let symbol = NSImage(systemSymbolName: icon, accessibilityDescription: nil) {
+            let image = NSImageView(image: symbol)
+            image.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+            image.contentTintColor = .secondaryLabelColor
+            image.widthAnchor.constraint(equalToConstant: 17).isActive = true
+            self.addArrangedSubview(image)
+        }
+        
+        let labels = NSStackView()
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 0
+        
+        self.valueView.font = .systemFont(ofSize: 12, weight: .semibold)
+        labels.addArrangedSubview(self.valueView)
+        
+        if let title {
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 8)
+            label.textColor = .secondaryLabelColor
+            labels.addArrangedSubview(label)
+        }
+        
+        self.addArrangedSubview(labels)
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+public class PopupValuesBlocks: NSStackView {
+    public init() {
+        super.init(frame: .zero)
+        
+        self.orientation = .horizontal
+        self.alignment = .centerY
+        self.distribution = .fillEqually
+        self.spacing = Constants.Popup.spacing
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+    
+    public func addBlock(title: String, value: String = "", color: NSColor? = nil) -> NSTextField {
+        let block = NSStackView()
+        block.orientation = .vertical
+        block.alignment = .centerX
+        block.spacing = Constants.Popup.spacing
+        
+        let header = NSStackView()
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 4
+        header.setHuggingPriority(.required, for: .horizontal)
+        if let color {
+            header.addArrangedSubview(ColorBlock(color: color))
+        }
+        
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 10)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.toolTip = title
+        header.addArrangedSubview(label)
+        block.addArrangedSubview(header)
+        
+        let field = NSTextField(labelWithString: value)
+        field.font = .systemFont(ofSize: 16, weight: .semibold)
+        field.alignment = .center
+        field.lineBreakMode = .byTruncatingTail
+        field.setAccessibilityLabel(title)
+        block.addArrangedSubview(field)
+        let first = self.arrangedSubviews.first
+        self.addArrangedSubview(block)
+        if let first {
+            block.widthAnchor.constraint(equalTo: first.widthAnchor).isActive = true
+        }
+        
+        header.widthAnchor.constraint(lessThanOrEqualTo: block.widthAnchor).isActive = true
+        field.widthAnchor.constraint(equalTo: block.widthAnchor).isActive = true
+        return field
     }
 }

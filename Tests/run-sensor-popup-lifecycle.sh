@@ -7,7 +7,7 @@ python3 - "$test_dir" <<'PY'
 from pathlib import Path
 import plistlib, sys, uuid
 root = Path(sys.argv[1])
-source = Path('Modules/Sensors/popup.swift').read_text().split('// MARK: - Fan view')[0]
+source = Path('Modules/Sensors/popup.swift').read_text().split('internal class FanView:')[0]
 source = source.replace('import Kit', 'import Kit\n@testable import Sensors', 1)
 source = source.replace('internal class Popup:', 'final class SensorPopupUnderTest:', 1)
 source = source.replace('FanControlView', 'PopupFanControlFixture')

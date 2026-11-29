@@ -401,9 +401,7 @@ private class CombinedGroup: NSObject {
                 }
             }
             
-            popup.setFrameOrigin(NSPoint(x: x, y: y))
-            popup.orderFrontRegardless()
-            popup.makeKey()
+            popup.show(at: NSPoint(x: x, y: y))
         } else {
             popup.orderOut(nil)
         }
