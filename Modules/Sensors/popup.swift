@@ -69,6 +69,7 @@ internal class Popup: PopupWrapper {
         self.orientation = .vertical
         self.spacing = 0
         self.translatesAutoresizingMaskIntoConstraints = false
+        self.widthAnchor.constraint(equalToConstant: Constants.Popup.width).isActive = true
         
         self.settingsView.orientation = .vertical
         self.settingsView.spacing = Constants.Settings.margin
@@ -128,7 +129,7 @@ internal class Popup: PopupWrapper {
         }
         let controlFans = fans.compactMap { $0 as? Fan }.filter { !$0.isComputed }
         if Set(self.fansControlView?.fans.map { $0.key } ?? []) != Set(controlFans.map { $0.key }) {
-            self.fansControlView = controlFans.isEmpty ? nil : FanControlView(fans: controlFans, width: self.frame.width) {}
+            self.fansControlView = controlFans.isEmpty ? nil : FanControlView(fans: controlFans, width: Constants.Popup.width) {}
         }
         controlFans.forEach { self.fansControlView?.update($0) }
         guard self.contentLoaded else { return }
@@ -157,7 +158,7 @@ internal class Popup: PopupWrapper {
             fans.forEach { (f: Sensor_p) in
                 if let fan = f as? Fan {
                     if f.isComputed {
-                        let sensor = FanSpeedView(fan, width: self.frame.width, format: self.fanValueState)
+                        let sensor = FanSpeedView(fan, width: Constants.Popup.width, format: self.fanValueState)
                         self.list[fan.key] = sensor
                         container.addArrangedSubview(sensor)
                     }
@@ -194,7 +195,7 @@ internal class Popup: PopupWrapper {
             filtered = filtered.filter{ $0.popupState }
             if filtered.isEmpty { return }
             
-            self.addArrangedSubview(separatorView(localizedString(typ.rawValue), width: self.frame.width))
+            self.addArrangedSubview(separatorView(localizedString(typ.rawValue), width: Constants.Popup.width))
             let order: [String: Int]
             let indentedKeys: Set<String>
             switch typ {
@@ -219,7 +220,7 @@ internal class Popup: PopupWrapper {
                     let indent = indentedKeys.contains(s.key) ? 3 : 0
                     let history = self.chartHistory[s.key] ?? LineChartData(capacity: 120)
                     self.chartHistory[s.key] = history
-                    let sensor = SensorView(s, width: self.frame.width, indent: indent, history: history) { [weak self] in
+                    let sensor = SensorView(s, width: Constants.Popup.width, indent: indent, history: history) { [weak self] in
                         self?.resizeToFitContent()
                     }
                     self.addArrangedSubview(sensor)
@@ -230,7 +231,7 @@ internal class Popup: PopupWrapper {
                     filtered.filter{ $0.group == group }.forEach { (s: Sensor_p) in
                         let history = self.chartHistory[s.key] ?? LineChartData(capacity: 120)
                         self.chartHistory[s.key] = history
-                        let sensor = SensorView(s, width: self.frame.width, history: history) { [weak self] in
+                        let sensor = SensorView(s, width: Constants.Popup.width, history: history) { [weak self] in
                             self?.resizeToFitContent()
                         }
                         self.addArrangedSubview(sensor)

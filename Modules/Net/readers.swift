@@ -112,13 +112,14 @@ internal func numericAddress(_ address: UnsafePointer<sockaddr>, into buffer: in
 private struct NetworkProcessSample {
     let output: String
     let time: Date
+    let uptime: TimeInterval
 }
 
 private let networkProcessSample = SharedSample<NetworkProcessSample> {
     let result = runCommand(path: "/usr/bin/nettop", arguments: ["-P", "-L", "1", "-n", "-k", "time,interface,state,rx_dupe,rx_ooo,re-tx,rtt_avg,rcvsize,tx_win,tc_class,tc_mgt,cc_algo,P,C,R,W,arch"],
-                            environment: ["NSUnbufferedIO": "YES", "LC_ALL": "en_US.UTF-8"])
+                            environment: ["NSUnbufferedIO": "YES", "LC_ALL": "en_US.UTF-8"], timeout: 5)
     guard result.succeeded, let output = String(data: result.output, encoding: .utf8), !output.isEmpty else { return nil }
-    return NetworkProcessSample(output: output, time: Date())
+    return NetworkProcessSample(output: output, time: Date(), uptime: ProcessInfo.processInfo.systemUptime)
 }
 
 func isUsableSSID(_ ssid: String?) -> Bool {
@@ -340,14 +341,9 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
             current = self.readProcessBandwidth()
         }
         
-        // drop one-shot counter jumps (e.g. on reconnect) that exceed what the link can physically deliver
+        // drop one-shot counter jumps (e.g. on reconnect) without relying on the reported link rate
         let interval = self.interval ?? 1
-        let maxDelta: Int64 = {
-            if let rate = self.usage.interface?.transmitRate, rate > 0 {
-                return Int64(rate * 1_000_000 / 8 * 1.5 * interval) // 50% headroom over negotiated link rate
-            }
-            return Int64(12_500_000_000 * interval) // 100 Gbps fallback when link rate is unknown
-        }()
+        let maxDelta = Int64(12_500_000_000 * interval) // 100 Gbps
         let adjustForVPN = self.vpnConnection && self.VPNMode
         let reachable = self.reachability.isReachable
         let usage = self.variablesQueue.sync {
@@ -864,7 +860,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
 
 public class ProcessReader: Reader<[Network_Process]> {
     private let title: String = "Network"
-    private var previous: [Network_Process] = []
+    private var previous: (uptime: TimeInterval, processes: [Network_Process])?
     
     private var numberOfProcesses: Int {
         get {
@@ -878,28 +874,27 @@ public class ProcessReader: Reader<[Network_Process]> {
     }
     
     public override func readValue() {
-        if self.numberOfProcesses == 0 {
+        guard self.numberOfProcesses != 0,
+              let sample = networkProcessSample.read(consumer: "processes", maxAge: 0.25) else {
+            self.previous = nil
             return
         }
-        
-        guard let sample = networkProcessSample.read(consumer: "processes", maxAge: 0.25) else { return }
-        let output = sample.output
+
         
         var list: [Network_Process] = []
         var firstLine = false
-        output.enumerateLines { (line, _) in
+        sample.output.enumerateLines { (line, _) in
             if !firstLine {
                 firstLine = true
                 return
             }
             
             let parsedLine = line.split(separator: ",")
-            guard parsedLine.count >= 3 else {
-                return
-            }
+            guard parsedLine.count >= 3,
+                  let download = Int(parsedLine[1]), download >= 0,
+                  let upload = Int(parsedLine[2]), upload >= 0 else { return }
             
-            var process = Network_Process()
-            process.time = sample.time
+            var process = Network_Process(time: sample.time, download: download, upload: upload)
             
             let nameArray = parsedLine[0].split(separator: ".")
             if let pid = nameArray.last {
@@ -915,42 +910,36 @@ public class ProcessReader: Reader<[Network_Process]> {
                 process.name = "\(process.pid)"
             }
             
-            if let download = Int(parsedLine[1]) {
-                process.download = download
-            }
-            if let upload = Int(parsedLine[2]) {
-                process.upload = upload
-            }
-            
             list.append(process)
         }
         
-        var processes: [Network_Process] = []
-        if self.previous.isEmpty {
-            self.previous = list
-            processes = list
-        } else {
-            self.previous.forEach { (pp: Network_Process) in
-                if let i = list.firstIndex(where: { $0.pid == pp.pid }) {
-                    let p = list[i]
-                    
-                    var download = p.download - pp.download
-                    var upload = p.upload - pp.upload
-                    let time = download == 0 && upload == 0 ? pp.time : sample.time
-                    list[i].time = time
-                    
-                    if download < 0 {
-                        download = 0
-                    }
-                    if upload < 0 {
-                        upload = 0
-                    }
-                    
-                    processes.append(Network_Process(pid: p.pid, name: p.name, time: time, download: download, upload: upload))
-                }
-            }
-            self.previous = list
+        let interval = self.interval ?? Double(self.defaultInterval)
+        let elapsed = self.previous.map { sample.uptime - $0.uptime } ?? 0
+        guard let previous = self.previous, elapsed > 0, elapsed <= interval * 3 else {
+            self.previous = (sample.uptime, list)
+            self.callback([])
+            return
         }
+        
+        var processes: [Network_Process] = []
+        previous.processes.forEach { (pp: Network_Process) in
+            guard let i = list.firstIndex(where: { $0.pid == pp.pid }) else { return }
+            let p = list[i]
+            
+            let download = max(0, p.download - pp.download)
+            let upload = max(0, p.upload - pp.upload)
+            let time = download == 0 && upload == 0 ? pp.time : sample.time
+            list[i].time = time
+            
+            processes.append(Network_Process(
+                pid: p.pid,
+                name: p.name,
+                time: time,
+                download: self.rate(download, elapsed: elapsed),
+                upload: self.rate(upload, elapsed: elapsed)
+            ))
+        }
+        self.previous = (sample.uptime, list)
         
         processes.sort {
             let firstMax = max($0.download, $0.upload)
@@ -967,6 +956,11 @@ public class ProcessReader: Reader<[Network_Process]> {
         }
         
         self.callback(processes.suffix(self.numberOfProcesses).reversed())
+    }
+    
+    private func rate(_ bytes: Int, elapsed: TimeInterval) -> Int {
+        let rate = Double(bytes) / elapsed
+        return rate >= Double(Int.max) ? Int.max : Int(rate)
     }
 }
 

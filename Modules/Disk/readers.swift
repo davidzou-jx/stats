@@ -58,7 +58,7 @@ internal enum SMARTConversion {
 }
 
 internal class CapacityReader: Reader<Disks> {
-    internal var list: Disks = Disks()
+    private let list = Disks()
     
     private var purgableSpace: [URL: (Date, Int64)] = [:]
     
@@ -125,7 +125,7 @@ internal class CapacityReader: Reader<Disks> {
             }
         }
         
-        self.callback(self.list)
+        self.callback(Disks(self.list.array))
         
     }
     private func diskSpaceInBytes(_ path: URL, fileSystem: String) -> (total: Int64, free: Int64) {
@@ -447,7 +447,7 @@ public class ProcessReader: Reader<[Disk_process]> {
     }
     
     public override func readValue() {
-        guard self.numberOfProcesses != 0, let output = runProcess(path: "/bin/ps", args: ["-Aceo pid,args", "-r"]) else { return }
+        guard self.numberOfProcesses != 0, let output = runProcess(path: "/bin/ps", args: ["-Aceo pid,comm", "-r"]) else { return }
         
         var snapshot = self.list
         var processes: [Disk_process] = []
@@ -455,7 +455,7 @@ public class ProcessReader: Reader<[Disk_process]> {
             let str = line.trimmingCharacters(in: .whitespaces)
             let pidFind = str.findAndCrop(pattern: "^\\d+")
             guard let pid = Int32(pidFind.cropped) else { return }
-            let name = pidFind.remain.findAndCrop(pattern: "^[^ ]+").cropped
+            let name = pidFind.remain
             
             var usage = rusage_info_current()
             let result = withUnsafeMutablePointer(to: &usage) {
@@ -506,7 +506,7 @@ private func runProcess(path: String, args: [String] = []) -> String? {
 }
 
 internal class SMARTReader: Reader<Disks> {
-    internal var list: Disks = Disks()
+    private let list = Disks()
     
     private var SMART: Bool {
         Store.shared.bool(key: "\(ModuleType.disk.stringValue)_SMART", defaultValue: true)
@@ -576,7 +576,7 @@ internal class SMARTReader: Reader<Disks> {
             }
         }
         
-        self.callback(self.list)
+        self.callback(Disks(self.list.array))
     }
     
     private func getSMARTDetails(for BSDName: String) -> smart_t? {
