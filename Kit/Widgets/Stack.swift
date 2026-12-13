@@ -35,6 +35,7 @@ public class StackWidget: WidgetWrapper {
     private var alignmentState: String = "left"
     
     private var values: [Stack_t] = []
+    private let fitToContent: Bool
     private var stickyWidths: [String: CGFloat] = [:]
     private let textCache = WidgetTextCache(limit: 256)
     
@@ -51,6 +52,7 @@ public class StackWidget: WidgetWrapper {
     }
     
     public init(title: String, config: NSDictionary?, preview: Bool = false) {
+        self.fitToContent = config?["Fit to content"] as? Bool ?? false
         if let config, preview {
             if let previewConfig = config["Preview"] as? NSDictionary {
                 if let value = previewConfig["Values"] as? String {
@@ -70,7 +72,9 @@ public class StackWidget: WidgetWrapper {
         
         if !preview {
             self.modeState = StackMode(rawValue: Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_mode", defaultValue: self.modeState.rawValue)) ?? .auto
-            self.fixedSizeState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_size", defaultValue: self.fixedSizeState)
+            if !self.fitToContent {
+                self.fixedSizeState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_size", defaultValue: self.fixedSizeState)
+            }
             self.monospacedFontState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_monospacedFont", defaultValue: self.monospacedFontState)
             self.alignmentState = Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_alignment", defaultValue: self.alignmentState)
         }
@@ -152,7 +156,7 @@ public class StackWidget: WidgetWrapper {
         }
         totalWidth += Constants.Widget.spacing // closing space
         
-        guard abs(self.frame.width - totalWidth) > 2 else { return }
+        guard self.fitToContent || abs(self.frame.width - totalWidth) > 2 else { return }
         self.setWidth(totalWidth)
     }
     
@@ -181,9 +185,7 @@ public class StackWidget: WidgetWrapper {
         
         var width: CGFloat = self.oneRowWidth
         if !fixedSizeState {
-            let key = "one|\(element.key)"
-            width = max(entry.width.rounded(.up) + 1, self.stickyWidths[key] ?? 0)
-            self.stickyWidths[key] = width
+            width = self.columnWidth(entry.width, key: "one|\(element.key)")
         }
         
         let rect = CGRect(x: x, y: (Constants.Widget.height-13)/2, width: width, height: 13)
@@ -225,9 +227,7 @@ public class StackWidget: WidgetWrapper {
             let firstRowWidth = top.width
             let secondRowWidth = bottom?.width ?? 0
             let key = "two|\(topElement.key)|\(bottomElement?.key ?? "")"
-            let measured = max(18, max(firstRowWidth, secondRowWidth)).rounded(.up) + 1
-            width = max(measured, self.stickyWidths[key] ?? 0)
-            self.stickyWidths[key] = width
+            width = self.columnWidth(max(firstRowWidth, secondRowWidth), key: key, minimumTextWidth: 18)
         }
         
         top.string.draw(with: CGRect(x: x, y: rowHeight+1, width: width, height: rowHeight))
@@ -236,6 +236,14 @@ public class StackWidget: WidgetWrapper {
         }
         
         return width
+    }
+    
+    private func columnWidth(_ textWidth: CGFloat, key: String, minimumTextWidth: CGFloat = 0) -> CGFloat {
+        if self.fitToContent { return textWidth.rounded(.up) + 1 }
+        let width = max(minimumTextWidth, textWidth).rounded(.up) + 1
+        let peakWidth = max(width, self.stickyWidths[key] ?? 0)
+        self.stickyWidths[key] = peakWidth
+        return peakWidth
     }
     
     public func setValues(_ values: [Stack_t]) {
@@ -287,7 +295,7 @@ public class StackWidget: WidgetWrapper {
                 selected: self.alignmentState
             ))
         ]
-        if self.title != "Clock" {
+        if !self.fitToContent {
             rows.append(PreferencesRow(localizedString("Static width"), component: self.switchView(
                 action: #selector(self.toggleSize),
                 state: self.fixedSizeState

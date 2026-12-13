@@ -281,6 +281,9 @@ public class TemperatureReader: Reader<Double> {
         }
         
         self.callback(temperature)
+        if temperature == nil {
+            self.callbackHandler(nil)
+        }
     }
 }
 
