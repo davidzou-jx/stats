@@ -156,6 +156,8 @@ open class WidgetWrapper: NSView, widget_p {
     public var onClick: (() -> Void)? = nil
     public var shadowSize: CGSize
     internal var queue: DispatchQueue
+    private let widthLock = NSLock()
+    private var widthUpdatePending = false
     
     public init(_ type: widget_t, title: String, frame: NSRect) {
         self.type = type
@@ -176,11 +178,28 @@ open class WidgetWrapper: NSView, widget_p {
             newWidth = self.emptyView()
         }
         
-        guard self.shadowSize.width != newWidth else { return }
+        self.widthLock.lock()
+        guard self.shadowSize.width != newWidth else {
+            self.widthLock.unlock()
+            return
+        }
         self.shadowSize.width = newWidth
+        // Multiple draws can finish before the main queue applies a resize.
+        // Apply their latest width once, rather than resizing through stale values.
+        guard !self.widthUpdatePending else {
+            self.widthLock.unlock()
+            return
+        }
+        self.widthUpdatePending = true
+        self.widthLock.unlock()
         
         DispatchQueue.main.async {
-            self.setFrameSize(NSSize(width: newWidth, height: self.frame.size.height))
+            self.widthLock.lock()
+            let width = self.shadowSize.width
+            self.widthUpdatePending = false
+            self.widthLock.unlock()
+            guard self.frame.width != width else { return }
+            self.setFrameSize(NSSize(width: width, height: self.frame.size.height))
             self.widthHandler?()
         }
     }
@@ -436,19 +455,13 @@ public class MenuBar {
             if let s = self, s.oneView {
                 if state, let w = s.activeWidgets.first(where: { $0.type == type }) {
                     DispatchQueue.main.async(execute: {
+                        s.view.addWidget(w.item)
                         s.recalculateWidth()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            s.view.addWidget(w.item)
-                            s.view.recalculate(s.sortedWidgets)
-                        }
                     })
                 } else {
                     DispatchQueue.main.async(execute: {
                         s.view.removeWidget(type: type)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            s.recalculateWidth()
-                            s.view.recalculate(s.sortedWidgets)
-                        }
+                        s.recalculateWidth()
                     })
                 }
             } else {
@@ -513,13 +526,12 @@ public class MenuBar {
     private func recalculateWidth() {
         guard self.oneView, self.active else { return }
         
-        let w = self.activeWidgets.isEmpty ? 0 : self.activeWidgets.map({ $0.item.frame.width }).reduce(0, +) +
-            (CGFloat(self.activeWidgets.count - 1) * Constants.Widget.spacing) +
-            Constants.Widget.spacing * 2
-        self.menuBarItem?.length = w
+        let w = self.view.recalculate(self.sortedWidgets)
         self.view.setFrameSize(NSSize(width: w, height: Constants.Widget.height))
+        if let item = self.menuBarItem, item.length != w {
+            item.length = w
+        }
         
-        self.view.recalculate(self.sortedWidgets)
         self.callback?()
     }
     
@@ -569,7 +581,7 @@ public class MenuBar {
         guard let name = notification.userInfo?["module"] as? String, name == self.moduleName else {
             return
         }
-        self.view.recalculate(self.sortedWidgets)
+        self.recalculateWidth()
     }
 }
 
@@ -592,13 +604,22 @@ public class MenuBarView: NSView {
         }
     }
     
-    public func recalculate(_ list: [widget_t] = []) {
+    @discardableResult
+    public func recalculate(_ list: [widget_t] = []) -> CGFloat {
+        let identifiers = Set(list.map { NSUserInterfaceItemIdentifier($0.rawValue) })
+        self.subviews.filter { view in
+            guard let id = view.identifier else { return true }
+            return !identifiers.contains(id)
+        }.forEach { $0.removeFromSuperview() }
         var x: CGFloat = Constants.Widget.spacing
+        var count = 0
         list.forEach { (type: widget_t) in
             if let view = self.subviews.first(where: { $0.identifier == NSUserInterfaceItemIdentifier(type.rawValue) }) {
                 view.setFrameOrigin(NSPoint(x: x, y: view.frame.origin.y))
                 x = view.frame.origin.x + view.frame.width + Constants.Widget.spacing
+                count += 1
             }
         }
+        return count == 0 ? 0 : x
     }
 }

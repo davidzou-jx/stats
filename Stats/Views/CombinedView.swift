@@ -24,9 +24,14 @@ internal class CombinedView: NSObject, NSGestureRecognizerDelegate {
         modules.forEach { (m: Module) in
             m.menuBar.callback = { [weak self] in
                 if let s = self, !s.groups.isEmpty {
-                    DispatchQueue.main.async(execute: {
+                    if Thread.isMainThread {
+                        // Keep the outer width in sync with the module's new layout.
                         s.recalculateAll()
-                    })
+                    } else {
+                        DispatchQueue.main.async(execute: {
+                            s.recalculateAll()
+                        })
+                    }
                 }
             }
             m.summaryCallback = { [weak self] module, value in
@@ -231,31 +236,43 @@ private class CombinedGroup: NSObject {
             return
         }
         
-        self.view.subviews.forEach({ $0.removeFromSuperview() })
-        
         if self.iconOnly {
-            self.view.addSubview(AppIcon())
+            if !(self.view.subviews.first is AppIcon) {
+                self.view.subviews.forEach { $0.removeFromSuperview() }
+                self.view.addSubview(AppIcon())
+            }
             self.view.setFrameSize(NSSize(width: AppIcon.size.width, height: self.view.frame.height))
-            item.length = AppIcon.size.width
+            if item.length != AppIcon.size.width {
+                item.length = AppIcon.size.width
+            }
             return
         }
         
-        let visibleModules = self.modules.filter({ !$0.menuBar.activeWidgets.isEmpty })
+        let visibleModules = self.modules.filter({ !$0.menuBar.activeWidgets.isEmpty && $0.menuBar.view.frame.width > 0 })
+        let moduleViews = visibleModules.map { $0.menuBar.view }
+        self.view.subviews.filter { view in
+            !moduleViews.contains(where: { $0 === view })
+        }.forEach { $0.removeFromSuperview() }
         var w: CGFloat = 0
         visibleModules.enumerated().forEach { (i, m) in
             if i != 0 {
                 w += self.spacing
                 if self.separator {
-                    self.view.addSubview(SeparatorLineView(frame: NSRect(x: w, y: 3, width: 1, height: Constants.Widget.height-6)))
-                    w += 3 + self.spacing
+                    let separator = SeparatorLineView(frame: NSRect(x: w, y: 3, width: 1, height: Constants.Widget.height-6))
+                    self.view.addSubview(separator)
+                    w += separator.frame.width + self.spacing
                 }
             }
-            self.view.addSubview(m.menuBar.view)
+            if m.menuBar.view.superview !== self.view {
+                self.view.addSubview(m.menuBar.view)
+            }
             m.menuBar.view.setFrameOrigin(NSPoint(x: w, y: 0))
             w += m.menuBar.view.frame.width
         }
         self.view.setFrameSize(NSSize(width: w, height: self.view.frame.height))
-        item.length = w
+        if item.length != w {
+            item.length = w
+        }
     }
     
     func setSummaryValue(for module: ModuleType, with value: Double?) {

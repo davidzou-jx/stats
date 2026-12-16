@@ -175,9 +175,25 @@ public struct Units {
         }
     }
     
-    public func getReadableSpeed(base: DataSizeBase = .byte, unit: String = NetworkSpeedUnitAuto, omitUnits: Bool = false) -> String {
+    public func getReadableSpeed(base: DataSizeBase = .byte, unit: String = NetworkSpeedUnitAuto, omitUnits: Bool = false, shortUnits: Bool = false) -> String {
         let readable = self.getReadableTuple(base: base, unit: unit)
-        return omitUnits ? readable.0 : "\(readable.0) \(readable.1)"
+        let unitLabel = shortUnits ? String(readable.1.prefix(1)) : readable.1
+        let separator = shortUnits ? "" : " "
+        let number: String
+        if shortUnits, let fixedUnit = networkSpeedSizeUnit(from: unit) {
+            // Keep the fork's compact labels while full fixed-unit labels use upstream precision.
+            let value = self.toUnit(fixedUnit) * (base == .bit ? 8 : 1)
+            let digits = value == 0 ? 0 : value < 10 ? 2 : value < 100 ? 1 : 0
+            var compact = FormatterCache.shared.decimal(value, fractionDigits: digits) ?? String(format: "%.*f", digits, value)
+            if compact.contains(".") {
+                while compact.last == "0" { compact.removeLast() }
+                if compact.last == "." { compact.removeLast() }
+            }
+            number = compact
+        } else {
+            number = readable.0
+        }
+        return omitUnits ? number : "\(number)\(separator)\(unitLabel)"
     }
     
     public func getReadableMemory(style: ByteCountFormatter.CountStyle = .file) -> String {

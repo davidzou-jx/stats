@@ -89,4 +89,21 @@ class KitTests: XCTestCase {
         XCTAssertEqual(Units(bytes: 123_450_000).getReadableSpeed(unit: "MB"), "123.45 MB/s")
         XCTAssertEqual(Units(bytes: 1_000_000_000).getReadableSpeed(unit: "KB"), "1000000.00 KB/s")
     }
+
+    func testUnitsGetReadableSpeed_shortUnits() throws {
+        XCTAssertEqual(Units(bytes: 0).getReadableSpeed(shortUnits: true), "0K")
+        XCTAssertEqual(Units(bytes: 20_000).getReadableSpeed(shortUnits: true), "20K")
+        XCTAssertEqual(Units(bytes: 2_500_000).getReadableSpeed(shortUnits: true), "2.5M")
+        XCTAssertEqual(Units(bytes: 2_000_000_000).getReadableSpeed(shortUnits: true), "2.0G")
+        XCTAssertEqual(Units(bytes: 2_000_000_000_000).getReadableSpeed(shortUnits: true), "2.0T")
+        XCTAssertEqual(Units(bytes: 20_000).getReadableSpeed(base: .bit, shortUnits: true), "160K")
+        XCTAssertEqual(Units(bytes: 500_000).getReadableSpeed(base: .bit, shortUnits: true), "4.0M")
+        XCTAssertEqual(Units(bytes: 500_000).getReadableSpeed(unit: "MB", shortUnits: true), "0.5M")
+        XCTAssertEqual(Units(bytes: 500_000).getReadableSpeed(base: .bit, unit: "MB", shortUnits: true), "4M")
+    }
+
+    func testUnitsGetReadableSpeed_hiddenUnitsOverrideShortUnits() throws {
+        XCTAssertEqual(Units(bytes: 20_000).getReadableSpeed(omitUnits: true, shortUnits: true), "20")
+        XCTAssertEqual(Units(bytes: 500_000).getReadableSpeed(base: .bit, unit: "MB", omitUnits: true, shortUnits: true), "4")
+    }
 }

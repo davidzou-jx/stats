@@ -15,6 +15,7 @@ public class SpeedWidget: WidgetWrapper {
     private var icon: String = "dots"
     private var valueState: Bool = true
     private var unitsState: Bool = true
+    private var shortUnitsState: Bool = false
     private var monochromeState: Bool = false
     private var valueColorState: String = "none"
     private var iconColorState: String = "default"
@@ -40,6 +41,7 @@ public class SpeedWidget: WidgetWrapper {
     private var iconAlignmentView: NSPopUpButton? = nil
     private var iconColorView: NSPopUpButton? = nil
     private var displayModeView: NSPopUpButton? = nil
+    private var shortUnitsView: NSSwitch? = nil
 
     private var inputColor: (String) -> NSColor {
         { state in
@@ -146,6 +148,10 @@ public class SpeedWidget: WidgetWrapper {
             self.unitsState = Store.shared.bool(
                 key: "\(self.title)_\(self.type.rawValue)_units",
                 defaultValue: self.unitsState
+            )
+            self.shortUnitsState = Store.shared.bool(
+                key: "\(self.title)_\(self.type.rawValue)_shortUnits",
+                defaultValue: self.shortUnitsState
             )
             self.monochromeState = Store.shared.bool(
                 key: "\(self.title)_\(self.type.rawValue)_monochrome",
@@ -303,7 +309,7 @@ public class SpeedWidget: WidgetWrapper {
             )
         }
 
-        if self.iconAlignmentState == "right" {
+        if self.iconAlignmentState == "right" && self.icon != "none" {
             if self.valueState {
                 width += 2
             }
@@ -336,13 +342,16 @@ public class SpeedWidget: WidgetWrapper {
         let style = NSMutableParagraphStyle()
         style.alignment = self.valueAlignment
         let size: CGFloat = 10
-        let font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let string = Units(bytes: value).getReadableSpeed(
             base: base,
             unit: self.speedUnit,
-            omitUnits: !self.unitsState
+            omitUnits: !self.unitsState,
+            shortUnits: self.shortUnitsState
         )
-        let floor: CGFloat = self.unitsState ? 44 : 15
+        let floor: CGFloat = self.unitsState
+            ? (self.shortUnitsState ? "99M".widthOfString(usingFont: font) + 1 : 44)
+            : 15
         let rowWidth = max(string.widthOfString(usingFont: font), floor).rounded(.up) + 2
 
         let inputStringAttributes = [
@@ -470,12 +479,11 @@ public class SpeedWidget: WidgetWrapper {
             let rowHeight: CGFloat = self.frame.height / 2
             let style = NSMutableParagraphStyle()
             style.alignment = self.valueAlignment
+            let inputFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light)
+            let outputFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light)
 
             let inputStringAttributes = [
-                NSAttributedString.Key.font: NSFont.systemFont(
-                    ofSize: 9,
-                    weight: .light
-                ),
+                NSAttributedString.Key.font: inputFont,
                 NSAttributedString.Key.foregroundColor: self.inputColor(
                     self.valueColorState
                 ),
@@ -486,15 +494,13 @@ public class SpeedWidget: WidgetWrapper {
                 string: Units(bytes: self.inputValue).getReadableSpeed(
                     base: base,
                     unit: self.speedUnit,
-                    omitUnits: !self.unitsState
+                    omitUnits: !self.unitsState,
+                    shortUnits: self.shortUnitsState
                 ),
                 attributes: inputStringAttributes
             )
             let outputStringAttributes = [
-                NSAttributedString.Key.font: NSFont.monospacedDigitSystemFont(
-                    ofSize: 9,
-                    weight: .light
-                ),
+                NSAttributedString.Key.font: outputFont,
                 NSAttributedString.Key.foregroundColor: self.outputColor(
                     self.valueColorState
                 ),
@@ -504,15 +510,23 @@ public class SpeedWidget: WidgetWrapper {
                 string: Units(bytes: self.outputValue).getReadableSpeed(
                     base: base,
                     unit: self.speedUnit,
-                    omitUnits: !self.unitsState
+                    omitUnits: !self.unitsState,
+                    shortUnits: self.shortUnitsState
                 ),
                 attributes: outputStringAttributes
             )
+            // Reserve two digits and a prefix; longer values expand as needed.
+            let floor: CGFloat = self.unitsState
+                ? (self.shortUnitsState ? max(
+                    "99M".widthOfString(usingFont: inputFont),
+                    "99M".widthOfString(usingFont: outputFont)
+                ) + 1 : 36)
+                : 12
             let rowWidth: CGFloat =
                 max(
                     input.size().width,
                     output.size().width,
-                    self.unitsState ? 36 : 12
+                    floor
                 ).rounded(.up) + CGFloat(iconTextSpacing)
             let inputY: CGFloat =
                 self.displayValueState == "io" ? rowHeight + 1 : 1
@@ -722,6 +736,13 @@ public class SpeedWidget: WidgetWrapper {
         displayMode.isEnabled = self.displayValueState.count > 1
         self.displayModeView = displayMode
 
+        let shortUnits = switchView(
+            action: #selector(self.toggleShortUnits),
+            state: self.shortUnitsState
+        )
+        shortUnits.isEnabled = self.unitsState
+        self.shortUnitsView = shortUnits
+
         let sensorWidgetValue = SensorsWidgetValue.map { v in
             var value = v.value.replacingOccurrences(
                 of: "input",
@@ -799,6 +820,10 @@ public class SpeedWidget: WidgetWrapper {
                         action: #selector(self.toggleUnits),
                         state: self.unitsState
                     )
+                ),
+                PreferencesRow(
+                    localizedString("Short units"),
+                    component: shortUnits
                 ),
             ])
         )
@@ -881,9 +906,19 @@ public class SpeedWidget: WidgetWrapper {
 
     @objc private func toggleUnits(_ sender: NSControl) {
         self.unitsState = controlState(sender)
+        self.shortUnitsView?.isEnabled = self.unitsState
         Store.shared.set(
             key: "\(self.title)_\(self.type.rawValue)_units",
             value: self.unitsState
+        )
+        self.display()
+    }
+
+    @objc private func toggleShortUnits(_ sender: NSControl) {
+        self.shortUnitsState = controlState(sender)
+        Store.shared.set(
+            key: "\(self.title)_\(self.type.rawValue)_shortUnits",
+            value: self.shortUnitsState
         )
         self.display()
     }

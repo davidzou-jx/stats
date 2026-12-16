@@ -13,6 +13,8 @@ import Cocoa
 
 public class Mini: WidgetWrapper {
     private var labelState: Bool = true
+    private var percentageSignState: Bool = true
+    private let supportsPercentageSign: Bool
     private var colorState: SColor = .monochrome
     private var alignmentState: String = "left"
     
@@ -34,6 +36,7 @@ public class Mini: WidgetWrapper {
     }
     
     public init(title: String, config: NSDictionary?, preview: Bool = false) {
+        self.supportsPercentageSign = ["CPU", "GPU", "RAM"].contains(title)
         var widgetTitle: String = title
         if config != nil {
             var configuration = config!
@@ -77,6 +80,9 @@ public class Mini: WidgetWrapper {
         if !preview {
             self.colorState = SColor.fromString(Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_color", defaultValue: self.colorState.key))
             self.labelState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_label", defaultValue: self.labelState)
+            if self.supportsPercentageSign {
+                self.percentageSignState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_percentageSign", defaultValue: true)
+            }
             self.alignmentState = Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_alignment", defaultValue: self.alignmentState)
         }
     }
@@ -99,6 +105,9 @@ public class Mini: WidgetWrapper {
             colorZones = self._colorZones
             label = self._label
             suffix = self._suffix
+            if self.supportsPercentageSign && !self.percentageSignState && suffix == "%" {
+                suffix = ""
+            }
         }
         
         let valueSize: CGFloat = self.labelState ? 12 : 14
@@ -220,7 +229,7 @@ public class Mini: WidgetWrapper {
     public override func settings() -> NSView {
         let view = SettingsContainerView()
         
-        view.addArrangedSubview(PreferencesSection([
+        var rows = [
             PreferencesRow(localizedString("Label"), component: self.switchView(
                 action: #selector(self.toggleLabel),
                 state: self.labelState
@@ -235,7 +244,14 @@ public class Mini: WidgetWrapper {
                 items: Alignments,
                 selected: self.alignmentState
             ))
-        ]))
+        ]
+        if self.supportsPercentageSign {
+            rows.insert(PreferencesRow(localizedString("Show percentage sign"), component: switchView(
+                action: #selector(self.togglePercentageSign),
+                state: self.percentageSignState
+            )), at: 1)
+        }
+        view.addArrangedSubview(PreferencesSection(rows))
         
         return view
     }
@@ -250,6 +266,15 @@ public class Mini: WidgetWrapper {
     @objc private func toggleLabel(_ sender: NSControl) {
         self.labelState = controlState(sender)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_label", value: self.labelState)
+        self.display()
+    }
+
+    @objc private func togglePercentageSign(_ sender: NSControl) {
+        let state = controlState(sender)
+        self.queue.sync {
+            self.percentageSignState = state
+        }
+        Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_percentageSign", value: state)
         self.display()
     }
     

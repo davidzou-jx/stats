@@ -1,0 +1,377 @@
+// Standalone regressions for widget sizing and combined-group layout. The
+// runner supplies the actual CombinedGroup layout method with fake modules,
+// so it never starts Stats, creates menu bar items, or opens the database.
+import Cocoa
+@testable import Kit
+
+private struct LayoutFailure: Error, CustomStringConvertible {
+    let description: String
+}
+
+@main
+struct WidgetLayoutTests {
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        guard let domain = Bundle.main.bundleIdentifier, domain.hasPrefix("local.stats.widget-layout-tests.") else {
+            throw LayoutFailure(description: "Tests require their own preference domain")
+        }
+        defer { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        try self.testMenuBarLayout()
+        try self.testMenuBarUpdates()
+        try self.testCoalescedWidthUpdates()
+        try self.testStackSmallWidthChanges()
+        try self.testSpeedWithoutIcons()
+        try self.testShortSpeedMinimumWidth()
+        try self.testSpeedDigitWidths()
+        try self.testCombinedGroups()
+        try self.testGroupResizeTiming()
+        try self.testCombinedDisplayMigration()
+        try self.testGroupedSummaries()
+        try self.testAlternateGroupClicks()
+        print("Widget layout regressions passed (exact widths, resize timing, coalescing, stable hierarchy, visibility, ordering, short units, separators, empty groups, summary migration/routing and alternate group clicks).")
+    }
+
+    private static func expect(_ condition: Bool, _ message: String) throws {
+        if !condition { throw LayoutFailure(description: message) }
+    }
+
+    private static func drainUpdates() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+    }
+
+    private static func draw(_ view: NSView) {
+        let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+    }
+
+    private static func testMenuBarLayout() throws {
+        let view = MenuBarView()
+        let first = NSView(frame: NSRect(x: 90, y: 2, width: 20, height: 18))
+        first.identifier = NSUserInterfaceItemIdentifier(widget_t.mini.rawValue)
+        let second = NSView(frame: NSRect(x: 90, y: 2, width: 30.5, height: 18))
+        second.identifier = NSUserInterfaceItemIdentifier(widget_t.speed.rawValue)
+        view.addWidget(first)
+        view.addWidget(second)
+        let width = view.recalculate([.mini, .speed, .stack])
+        try self.expect(first.frame.minX == 0 && second.frame.minX == 20, "Widgets must be adjacent without extra group margins")
+        try self.expect(width == 50.5 && width == second.frame.maxX, "Group width must end at the last displayed widget")
+        try self.expect(first.frame.minY == 2 && second.frame.minY == 2, "Horizontal layout must preserve vertical alignment")
+        view.recalculate([.speed, .mini])
+        try self.expect(second.frame.minX == 0 && first.frame.minX == 30.5, "Ordering must update the same layout used for sizing")
+        view.removeWidget(type: .speed)
+        try self.expect(view.recalculate([.mini, .speed]) == 20, "A missing widget must not reserve width")
+        view.removeWidget(type: .mini)
+        try self.expect(view.recalculate([.mini, .speed]) == 0, "An empty group must reserve no width")
+    }
+
+    private static func testMenuBarUpdates() throws {
+        let module = "Layout regression"
+        CombinedGroups.shared.setGroup(1, for: module)
+        Store.shared.set(key: "\(module)_widget", value: "mini,speed")
+        let bar = MenuBar(moduleName: module)
+        let firstView = WidgetWrapper(.mini, title: module, frame: NSRect(x: 0, y: 2, width: 20, height: 18))
+        let secondView = WidgetWrapper(.speed, title: module, frame: NSRect(x: 0, y: 2, width: 30.5, height: 18))
+        let first = SWidget(.mini, defaultWidget: .mini, module: module, item: firstView, image: NSImage())
+        let second = SWidget(.speed, defaultWidget: .mini, module: module, item: secondView, image: NSImage())
+        first.position = 0
+        second.position = 1
+        bar.append(first)
+        bar.append(second)
+        var coherent = true
+        bar.callback = { [weak bar] in
+            guard let bar else { return }
+            let end = bar.view.subviews.map { $0.frame.maxX }.max() ?? 0
+            coherent = coherent && bar.view.frame.width == end
+        }
+        bar.enable()
+        self.drainUpdates()
+        try self.expect(bar.view.frame.width == 50.5 && coherent, "Adding widgets must notify the group only after layout and width agree")
+        firstView.setWidth(18.5)
+        secondView.setWidth(10)
+        self.drainUpdates()
+        try self.expect(bar.view.frame.width == 28.5 && coherent, "Both small and large widget resizes must propagate to the group")
+        second.isActive = false
+        second.disable()
+        self.drainUpdates()
+        try self.expect(bar.view.frame.width == 18.5 && bar.view.subviews.count == 1 && coherent, "Hiding widgets must remove their reserved width")
+        second.isActive = true
+        second.enable()
+        self.drainUpdates()
+        first.position = 1
+        second.position = 0
+        NotificationCenter.default.post(name: .widgetRearrange, object: nil, userInfo: ["module": module])
+        try self.expect(secondView.frame.minX == 0 && firstView.frame.minX == 10 && coherent, "Reordering must preserve the total width")
+        first.isActive = false
+        first.disable()
+        second.isActive = false
+        second.disable()
+        self.drainUpdates()
+        try self.expect(bar.view.frame.width == 0 && bar.view.subviews.isEmpty && coherent, "Removing all widgets must remove the entire group width")
+        bar.disable()
+    }
+
+    private static func testStackSmallWidthChanges() throws {
+        let stack = StackWidget(title: "Layout stack", config: ["Preview": ["Values": "7,7"]], preview: true)
+        self.draw(stack)
+        self.drainUpdates()
+        let width = stack.frame.width
+        for surplus in [CGFloat(1), CGFloat(2)] {
+            stack.setFrameSize(NSSize(width: width + surplus, height: stack.frame.height))
+            stack.shadowSize = stack.frame.size
+            self.draw(stack)
+            self.drainUpdates()
+            try self.expect(stack.frame.width == width, "Stack must not retain \(surplus) points from an older, wider value")
+        }
+    }
+
+    private static func testCoalescedWidthUpdates() throws {
+        let widget = WidgetWrapper(.speed, title: "Rapid width changes", frame: NSRect(x: 0, y: 2, width: 20, height: 18))
+        var delivered: [CGFloat] = []
+        widget.widthHandler = {
+            precondition(Thread.isMainThread)
+            delivered.append(widget.frame.width)
+        }
+        widget.setWidth(30)
+        widget.setWidth(25)
+        widget.setWidth(22)
+        self.drainUpdates()
+        try self.expect(delivered == [22], "Only the latest measured width should resize the menu bar, without intermediate stale widths")
+        delivered.removeAll()
+        widget.setWidth(35)
+        widget.setWidth(22)
+        self.drainUpdates()
+        try self.expect(delivered.isEmpty, "A burst ending at the current width must not resize the status item")
+    }
+
+    private static func testSpeedWithoutIcons() throws {
+        for mode in ["oneRow", "twoRows"] {
+            var widths: [CGFloat] = []
+            for alignment in ["left", "right"] {
+                let title = "Layout speed \(mode) \(alignment)"
+                Store.shared.set(key: "\(title)_speed_mode", value: mode)
+                Store.shared.set(key: "\(title)_speed_shortUnits", value: true)
+                Store.shared.set(key: "\(title)_speed_iconAlignment", value: alignment)
+                let speed = SpeedWidget(title: title, config: ["Icon": "none"])
+                speed.setValue(input: 20_000, output: 2_500_000)
+                self.draw(speed)
+                self.drainUpdates()
+                widths.append(speed.frame.width)
+            }
+            try self.expect(widths[0] == widths[1], "An absent icon must not add padding when its saved alignment is right")
+        }
+    }
+
+    private static func testShortSpeedMinimumWidth() throws {
+        let samples: [(Int64, Int64)] = [
+            (0, 0), (3_000, 31_000), (4_000, 7_000), (10_000, 7_000), (99_000, 88_000)
+        ]
+        for mode in ["oneRow", "twoRows"] {
+            let title = "Layout short minimum \(mode)"
+            Store.shared.set(key: "\(title)_speed_mode", value: mode)
+            Store.shared.set(key: "\(title)_speed_shortUnits", value: true)
+            let speed = SpeedWidget(title: title, config: ["Icon": "none"])
+            var widths: [CGFloat] = []
+            for (input, output) in samples {
+                speed.setValue(input: input, output: output)
+                self.draw(speed)
+                self.drainUpdates()
+                widths.append(speed.frame.width)
+            }
+            let minimum = widths[0]
+            try self.expect(widths.allSatisfy { $0 == minimum },
+                            "Short speed values must keep the same width for one or two digits in \(mode)")
+            try self.expect(minimum <= (mode == "oneRow" ? 56 : 22),
+                            "Short units must not reserve unused decimal space between the arrows and values")
+            for (unit, scale): (String, Int64) in [("KB", 1_000), ("MB", 1_000_000), ("GB", 1_000_000_000), ("TB", 1_000_000_000_000)] {
+                Store.shared.set(key: "\(title)_speedUnit", value: unit)
+                for digits: Int64 in [1, 10, 31, 88, 99] {
+                    speed.setValue(input: digits * scale, output: digits * scale)
+                    self.draw(speed)
+                    self.drainUpdates()
+                    try self.expect(speed.frame.width == minimum, "Two digits with any fixed SI prefix must fit the compact minimum")
+                }
+            }
+            Store.shared.set(key: "\(title)_speedUnit", value: NetworkSpeedUnitAuto)
+            speed.setValue(input: 99_900_000, output: 99_900_000)
+            self.draw(speed)
+            self.drainUpdates()
+            try self.expect(speed.frame.width > minimum, "Longer speed values must still expand to fit")
+            speed.setValue(input: 4_000, output: 7_000)
+            self.draw(speed)
+            self.drainUpdates()
+            try self.expect(speed.frame.width == minimum, "Shorter values must return to the stable minimum width")
+        }
+    }
+
+    private static func testSpeedDigitWidths() throws {
+        // Input/output pairs read from the user's recording. Every input has
+        // three digits and the same prefix; smaller outputs fit that column.
+        let samples: [(Int64, Int64)] = [
+            (331, 7), (332, 8), (335, 5), (347, 4), (351, 14), (411, 41),
+            (376, 1800), (347, 69), (345, 8), (372, 16), (357, 22),
+            (369, 35), (390, 44), (366, 25), (350, 11), (359, 15)
+        ]
+        for mode in ["oneRow", "twoRows"] {
+            for changingInput in [true, false] {
+                let title = "Layout speed digits \(mode) \(changingInput)"
+                Store.shared.set(key: "\(title)_speed_mode", value: mode)
+                Store.shared.set(key: "\(title)_speed_shortUnits", value: true)
+                let speed = SpeedWidget(title: title, config: ["Icon": "arrows"])
+                var widths: [CGFloat] = []
+                for (value, recordedOther) in samples {
+                    let other: Int64 = mode == "twoRows" ? recordedOther : 7
+                    speed.setValue(input: (changingInput ? value : other) * 1000,
+                                   output: (changingInput ? other : value) * 1000)
+                    self.draw(speed)
+                    self.drainUpdates()
+                    widths.append(speed.frame.width)
+                }
+                try self.expect(Set(widths).count == 1,
+                                "Changing speed digits must not resize \(mode) for either direction: \(widths)")
+            }
+        }
+    }
+
+    private static func testCombinedGroups() throws {
+        for spacing in [CGFloat(0), CGFloat(1), CGFloat(4)] {
+            for separators in [false, true] {
+                let first = GroupModuleFixture(width: 20)
+                let second = GroupModuleFixture(width: 30.5)
+                let empty = GroupModuleFixture(width: 0)
+                let disabled = GroupModuleFixture(width: 90, active: false)
+                let group = CombinedGroupLayoutFixture()
+                group.modules = [first, empty, disabled, second]
+                group.spacing = spacing
+                group.separator = separators
+                group.recalculate()
+                let gap = separators ? spacing * 2 + 1 : spacing
+                try self.expect(first.menuBar.view.frame.minX == 0 && second.menuBar.view.frame.minX == 20 + gap,
+                                "Group spacing must only be applied between visible modules")
+                try self.expect(group.view.frame.width == 50.5 + gap && group.menuBarItem!.length == group.view.frame.width,
+                                "The status item must equal widget widths plus the actual separator and configured spacing")
+                let lengthChanges = group.menuBarItem!.changes
+                group.recalculate()
+                try self.expect(group.menuBarItem!.changes == lengthChanges, "An unchanged group must not request another native menu bar resize")
+                try self.expect(first.menuBar.view.detachments == 0 && second.menuBar.view.detachments == 0,
+                                "Live resizing must preserve attached module views and their drawing hierarchy")
+                first.menuBar.view.setFrameSize(NSSize(width: 18.5, height: 22))
+                group.recalculate()
+                try self.expect(group.menuBarItem!.length == 49 + gap, "Shrinking a module must shrink the combined status item")
+                second.menuBar.activeWidgets = []
+                group.recalculate()
+                try self.expect(group.menuBarItem!.length == 18.5 && group.view.subviews.count == 1,
+                                "A single module must have no separator or outer gap")
+                first.menuBar.activeWidgets = []
+                group.recalculate()
+                try self.expect(group.menuBarItem!.length == 0 && group.view.subviews.isEmpty, "Empty combined groups must not keep margins")
+                group.iconOnly = true
+                group.recalculate()
+                try self.expect(group.menuBarItem!.length == AppIcon.size.width && group.view.subviews.count == 1,
+                                "Icon-only mode must reserve exactly the icon's width")
+            }
+        }
+    }
+
+    private static func testGroupResizeTiming() throws {
+        let speed = GroupModuleFixture(width: 22)
+        let sensors = GroupModuleFixture(width: 42)
+        let group = CombinedGroupLayoutFixture()
+        group.modules = [speed, sensors]
+        group.spacing = 4
+        let coordinator = GroupResizeCoordinatorFixture()
+        coordinator.groups = [1: group]
+        coordinator.connect(speed)
+        coordinator.connect(sensors)
+        group.recalculate()
+        for width: CGFloat in [28, 22, 35, 22] {
+            speed.menuBar.view.setFrameSize(NSSize(width: width, height: 22))
+            speed.menuBar.callback?()
+            try self.expect(group.view.frame.width == width + 46 && group.menuBarItem!.length == sensors.menuBar.view.frame.maxX,
+                            "The outer group must resize in the same pass as its widgets, before another frame can display a larger right margin")
+        }
+        try self.expect(sensors.menuBar.view.detachments == 0, "Speed digit changes must not detach the following sensors")
+    }
+
+    private static func testCombinedDisplayMigration() throws {
+        Store.shared.remove("CombinedModules_display")
+        Store.shared.set(key: "CombinedModules_icon", value: true)
+        try self.expect(CombinedModulesWidget.current == .icon, "Legacy icon preferences must survive the new display selector")
+        Store.shared.set(key: "CombinedModules_icon", value: false)
+        try self.expect(CombinedModulesWidget.current == .widgets, "Legacy widget preferences must survive the new display selector")
+        for display in [CombinedModulesWidget.widgets, .icon, .bars, .rings, .dial] {
+            CombinedModulesWidget.current = display
+            try self.expect(CombinedModulesWidget.current == display, "Each display selection must persist")
+        }
+        CombinedModulesWidget.current = .widgets
+    }
+
+    private static func testGroupedSummaries() throws {
+        let cpu = GroupModuleFixture(width: 30, type: .CPU, name: "CPU")
+        let ram = GroupModuleFixture(width: 40, type: .RAM, name: "RAM")
+        let first = CombinedGroupLayoutFixture()
+        let second = CombinedGroupLayoutFixture()
+        first.modules = [cpu]
+        second.modules = [ram]
+        let coordinator = GroupResizeCoordinatorFixture()
+        coordinator.groups = [1: first, 2: second]
+        coordinator.connect(cpu)
+        coordinator.connect(ram)
+        for mode in [CombinedModulesWidget.bars, .rings, .dial] {
+            CombinedModulesWidget.current = mode
+            cpu.summaryCallback?(.CPU, 0.25)
+            ram.summaryCallback?(.RAM, 0.75)
+            try self.expect(first.menuBarItem?.button?.toolTip == "CPU: 25%", "CPU summaries must stay in the CPU group")
+            try self.expect(second.menuBarItem?.button?.toolTip == "RAM: 75%", "RAM summaries must stay in the RAM group")
+            cpu.summaryCallback?(.CPU, .nan)
+            try self.expect(first.menuBarItem?.button?.toolTip?.contains("25%") == false, "An invalid sample must clear the old summary value")
+            try self.expect(second.menuBarItem?.button?.toolTip == "RAM: 75%", "One group's invalid sample must not clear another group")
+            cpu.summaryCallback?(.CPU, 2)
+            try self.expect(first.menuBarItem?.button?.toolTip == "CPU: 100%", "Summary values must be clamped before drawing")
+            let length = first.menuBarItem?.length
+            let changes = first.menuBarItem?.changes
+            first.recalculate()
+            try self.expect(first.menuBarItem?.length == length && first.menuBarItem?.changes == changes, "An unchanged summary must preserve its menu width")
+            self.draw(first.summary)
+        }
+        CombinedModulesWidget.current = .widgets
+        first.recalculate()
+        try self.expect(cpu.menuBar.view.superview === first.view, "Switching back must restore the group's original widgets")
+        try self.expect(first.view.subviews.count == 1, "The summary must leave the group when switching back to widgets")
+        let sensors = CombinedGroupLayoutFixture()
+        sensors.modules = [GroupModuleFixture(width: 20, hasSummary: false)]
+        CombinedModulesWidget.current = .bars
+        sensors.recalculate()
+        try self.expect(sensors.view.subviews.first is AppIcon, "Groups without summary-capable modules must keep an accessible menu item")
+        CombinedModulesWidget.current = .widgets
+    }
+
+    private static func testAlternateGroupClicks() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 30, height: 22), styleMask: .borderless, backing: .buffered, defer: false)
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 30, height: 22), styleMask: .borderless, backing: .buffered, defer: false)
+        let group = CombinedGroupLayoutFixture()
+        group.menuBarItem?.button?.window = window
+        func click(_ window: NSWindow) -> NSEvent {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        let event = click(window)
+        try self.expect(event.window === window, "Click tests must target their own invisible window")
+        CombinedModulesWidget.current = .widgets
+        group.modifierFlags = [.maskAlternate]
+        try self.expect(group.handleAlternateClick(event) == nil && group.moduleClicks == 1, "Option-click must open module details when group details are the default")
+        group.combinedModulesPopup = false
+        try self.expect(group.handleAlternateClick(event) == nil && group.combinedClicks == 1, "Option-click must open group details when module details are the default")
+        try self.expect(group.handleAlternateClick(click(other)) != nil, "A group must not consume another group's clicks")
+        group.modifierFlags = [.maskAlternate, .maskCommand]
+        try self.expect(group.handleAlternateClick(event) != nil, "Command-click must keep its normal behavior")
+        group.modifierFlags = [.maskAlternate]
+        group.combinedModulesModifierKeys = [58, 60]
+        try self.expect(group.handleAlternateClick(event) != nil, "A configured chord must require every modifier")
+        group.modifierFlags = [.maskAlternate, .maskShift]
+        try self.expect(group.handleAlternateClick(event) == nil, "The configured Option-Shift chord must open alternate details")
+        CombinedModulesWidget.current = .bars
+        try self.expect(group.handleAlternateClick(event) != nil, "Summary display clicks must keep their combined popup")
+        CombinedModulesWidget.current = .widgets
+    }
+
+}
