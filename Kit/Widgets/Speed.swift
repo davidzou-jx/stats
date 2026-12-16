@@ -335,30 +335,66 @@ public class SpeedWidget: WidgetWrapper {
         return width
     }
 
+    // Menu bar speeds keep the number and unit apart so units can share a column.
+    private func speedText(_ value: Int64) -> (number: String, unit: String) {
+        let (number, unit) = Units(bytes: value).getCompactSpeedTuple(base: self.base, unit: self.speedUnit)
+        if !self.unitsState { return (number, "") }
+        return self.shortUnitsState ? (number, String(unit.prefix(1))) : (number, " \(unit)")
+    }
+
+    // Reserve "9.9" and the widest unit the chosen speed unit can show, so the
+    // width holds steady. Only fixed units can need more; the columns then grow.
+    private func valueColumns(
+        _ font: NSFont,
+        _ texts: [(number: String, unit: String)]
+    ) -> (number: CGFloat, unit: CGFloat) {
+        let prefixes = networkSpeedPrefix(from: self.speedUnit).map { [$0] } ?? ["K", "M", "G", "T"]
+        let symbol = self.base == .byte ? "B" : "b"
+        let units = prefixes.map { !self.unitsState ? "" : self.shortUnitsState ? $0 : " \($0)\(symbol)/s" }
+        let number = (["9.9"] + texts.map { $0.number }).map { $0.widthOfString(usingFont: font) }.max() ?? 0
+        let unit = (units + texts.map { $0.unit }).map { $0.widthOfString(usingFont: font) }.max() ?? 0
+        return (number, unit)
+    }
+
+    // Right-aligned numbers end where the unit column starts, so the units'
+    // left edges line up. Other alignments draw the number and unit together.
+    private func drawSpeedText(
+        _ text: (number: String, unit: String),
+        in rect: CGRect,
+        columns: (number: CGFloat, unit: CGFloat),
+        font: NSFont,
+        color: NSColor
+    ) {
+        let style = NSMutableParagraphStyle()
+        style.alignment = self.valueAlignment == .right ? .left : self.valueAlignment
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: style,
+        ]
+        guard self.valueAlignment == .right else {
+            NSAttributedString(string: text.number + text.unit, attributes: attributes).draw(with: rect)
+            return
+        }
+        let unitX = rect.maxX - columns.unit
+        let numberWidth = text.number.widthOfString(usingFont: font)
+        NSAttributedString(string: text.number, attributes: attributes).draw(
+            with: CGRect(x: unitX - numberWidth, y: rect.minY, width: numberWidth + 1, height: rect.height)
+        )
+        NSAttributedString(string: text.unit, attributes: attributes).draw(
+            with: CGRect(x: unitX, y: rect.minY, width: columns.unit + 1, height: rect.height)
+        )
+    }
+
     private func drawValue(_ value: Int64, offset: CGPoint, color: NSColor)
         -> CGFloat
     {
         let height: CGFloat = self.frame.height
-        let style = NSMutableParagraphStyle()
-        style.alignment = self.valueAlignment
         let size: CGFloat = 10
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        let string = Units(bytes: value).getReadableSpeed(
-            base: base,
-            unit: self.speedUnit,
-            omitUnits: !self.unitsState,
-            shortUnits: self.shortUnitsState
-        )
-        let floor: CGFloat = self.unitsState
-            ? (self.shortUnitsState ? "99M".widthOfString(usingFont: font) + 1 : 44)
-            : 15
-        let rowWidth = max(string.widthOfString(usingFont: font), floor).rounded(.up) + 2
-
-        let inputStringAttributes = [
-            NSAttributedString.Key.font: font,
-            NSAttributedString.Key.foregroundColor: color,
-            NSAttributedString.Key.paragraphStyle: style,
-        ]
+        let text = self.speedText(value)
+        let columns = self.valueColumns(font, [text])
+        let rowWidth = (columns.number + columns.unit).rounded(.up) + 2
 
         let rect = CGRect(
             x: offset.x,
@@ -366,7 +402,7 @@ public class SpeedWidget: WidgetWrapper {
             width: rowWidth,
             height: size
         )
-        NSAttributedString(string: string, attributes: inputStringAttributes).draw(with: rect)
+        self.drawSpeedText(text, in: rect, columns: columns, font: font, color: color)
 
         return rowWidth
     }
@@ -463,93 +499,47 @@ public class SpeedWidget: WidgetWrapper {
     // MARK: - two rows
 
     private func drawTwoRows() -> CGFloat {
-        var width: CGFloat = 8
-        var x: CGFloat = 8
-
-        if self.iconAlignmentState == "right" {
-            x = 0
-        }
-        if self.icon == "none" {
-            x = 0
-            width = 0
-        }
+        let iconLeft = self.icon != "none" && self.iconAlignmentState != "right"
+        var width: CGFloat = self.icon == "none" ? 0 : 8
 
         if self.valueState {
-
             let rowHeight: CGFloat = self.frame.height / 2
-            let style = NSMutableParagraphStyle()
-            style.alignment = self.valueAlignment
-            let inputFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light)
-            let outputFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light)
-
-            let inputStringAttributes = [
-                NSAttributedString.Key.font: inputFont,
-                NSAttributedString.Key.foregroundColor: self.inputColor(
-                    self.valueColorState
-                ),
-                NSAttributedString.Key.paragraphStyle: style,
-            ]
-
-            let input = NSAttributedString.init(
-                string: Units(bytes: self.inputValue).getReadableSpeed(
-                    base: base,
-                    unit: self.speedUnit,
-                    omitUnits: !self.unitsState,
-                    shortUnits: self.shortUnitsState
-                ),
-                attributes: inputStringAttributes
-            )
-            let outputStringAttributes = [
-                NSAttributedString.Key.font: outputFont,
-                NSAttributedString.Key.foregroundColor: self.outputColor(
-                    self.valueColorState
-                ),
-                NSAttributedString.Key.paragraphStyle: style,
-            ]
-            let output = NSAttributedString.init(
-                string: Units(bytes: self.outputValue).getReadableSpeed(
-                    base: base,
-                    unit: self.speedUnit,
-                    omitUnits: !self.unitsState,
-                    shortUnits: self.shortUnitsState
-                ),
-                attributes: outputStringAttributes
-            )
-            // Reserve two digits and a prefix; longer values expand as needed.
-            let floor: CGFloat = self.unitsState
-                ? (self.shortUnitsState ? max(
-                    "99M".widthOfString(usingFont: inputFont),
-                    "99M".widthOfString(usingFont: outputFont)
-                ) + 1 : 36)
-                : 12
-            let rowWidth: CGFloat =
-                max(
-                    input.size().width,
-                    output.size().width,
-                    floor
-                ).rounded(.up) + CGFloat(iconTextSpacing)
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light)
+            let input = self.speedText(self.inputValue)
+            let output = self.speedText(self.outputValue)
+            let columns = self.valueColumns(font, [input, output])
+            let block = columns.number + columns.unit
+            // A left icon fills its 8pt slot (arrowheads reach about 7.5pt), so
+            // the widest value starts just past it.
+            let x: CGFloat = Constants.Widget.margin.x + (iconLeft ? 9 : 0)
             let inputY: CGFloat =
                 self.displayValueState == "io" ? rowHeight + 1 : 1
             let outputY: CGFloat =
                 self.displayValueState == "io" ? 1 : rowHeight + 1
 
-            var rect = CGRect(
-                x: Constants.Widget.margin.x + x,
-                y: inputY,
-                width: rowWidth - (Constants.Widget.margin.x * 2),
-                height: rowHeight
+            self.drawSpeedText(
+                input,
+                in: CGRect(x: x, y: inputY, width: block, height: rowHeight),
+                columns: columns,
+                font: font,
+                color: self.inputColor(self.valueColorState)
             )
-            input.draw(with: rect)
-
-            rect = CGRect(
-                x: Constants.Widget.margin.x + x,
-                y: outputY,
-                width: rowWidth - (Constants.Widget.margin.x * 2),
-                height: rowHeight
+            self.drawSpeedText(
+                output,
+                in: CGRect(x: x, y: outputY, width: block, height: rowHeight),
+                columns: columns,
+                font: font,
+                color: self.outputColor(self.valueColorState)
             )
-            output.draw(with: rect)
 
-            width += rowWidth
+            if iconLeft {
+                width = (x + block).rounded(.up)
+            } else {
+                width = block.rounded(.up)
+                if self.icon != "none" {
+                    width += CGFloat(self.iconTextSpacing) + 8
+                }
+            }
         }
 
         switch self.icon {

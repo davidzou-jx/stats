@@ -22,6 +22,8 @@ struct WidgetLayoutTests {
         try self.testStackSmallWidthChanges()
         try self.testSpeedWithoutIcons()
         try self.testShortSpeedMinimumWidth()
+        try self.testSpeedArrowGap()
+        try self.testSpeedUnitColumn()
         try self.testSpeedDigitWidths()
         try self.testCombinedGroups()
         try self.testGroupResizeTiming()
@@ -29,7 +31,7 @@ struct WidgetLayoutTests {
         try self.testGroupedSummaries()
         try self.testAlternateGroupClicks()
         try self.testCPURAMWidget()
-        print("Widget layout regressions passed (exact widths, resize timing, coalescing, stable hierarchy, visibility, ordering, short units, separators, empty groups, summary migration/routing, alternate group clicks and the CPU/RAM widget).")
+        print("Widget layout regressions passed (exact widths, resize timing, coalescing, stable hierarchy, visibility, ordering, compact speeds, arrow gap, unit column, separators, empty groups, summary migration/routing, alternate group clicks and the CPU/RAM widget).")
     }
 
     private static func expect(_ condition: Bool, _ message: String) throws {
@@ -163,44 +165,103 @@ struct WidgetLayoutTests {
     }
 
     private static func testShortSpeedMinimumWidth() throws {
+        // Automatic units never need more than one digit, a point and a digit
+        // ("9.9M") or two digits ("99M"), so every speed shares one width.
         let samples: [(Int64, Int64)] = [
-            (0, 0), (3_000, 31_000), (4_000, 7_000), (10_000, 7_000), (99_000, 88_000)
+            (0, 0), (500, 5_500), (15_700, 99_400), (99_500, 880_000),
+            (8_947_141, 478_678), (150_000_000, 45_000), (999_600, 2_000_000_000)
         ]
         for mode in ["oneRow", "twoRows"] {
             let title = "Layout short minimum \(mode)"
             Store.shared.set(key: "\(title)_speed_mode", value: mode)
             Store.shared.set(key: "\(title)_speed_shortUnits", value: true)
             let speed = SpeedWidget(title: title, config: ["Icon": "none"])
-            var widths: [CGFloat] = []
-            for (input, output) in samples {
+            let measure = { (input: Int64, output: Int64) -> CGFloat in
                 speed.setValue(input: input, output: output)
                 self.draw(speed)
                 self.drainUpdates()
-                widths.append(speed.frame.width)
+                return speed.frame.width
             }
+            let widths = samples.map { measure($0.0, $0.1) }
             let minimum = widths[0]
             try self.expect(widths.allSatisfy { $0 == minimum },
-                            "Short speed values must keep the same width for one or two digits in \(mode)")
-            try self.expect(minimum <= (mode == "oneRow" ? 56 : 22),
-                            "Short units must not reserve unused decimal space between the arrows and values")
+                            "Every automatic speed must keep one width in \(mode): \(widths)")
+            let font = mode == "oneRow"
+                ? NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+                : NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light)
+            let value = "9.9M".widthOfString(usingFont: font).rounded(.up)
+            try self.expect(minimum <= (mode == "oneRow" ? 2 * (value + 2) : value),
+                            "Speeds must reserve two digits, a point and a unit, no more, in \(mode)")
             for (unit, scale): (String, Int64) in [("KB", 1_000), ("MB", 1_000_000), ("GB", 1_000_000_000), ("TB", 1_000_000_000_000)] {
                 Store.shared.set(key: "\(title)_speedUnit", value: unit)
-                for digits: Int64 in [1, 10, 31, 88, 99] {
-                    speed.setValue(input: digits * scale, output: digits * scale)
-                    self.draw(speed)
-                    self.drainUpdates()
-                    try self.expect(speed.frame.width == minimum, "Two digits with any fixed SI prefix must fit the compact minimum")
-                }
+                let fixed = [Int64(0), scale / 2, scale * 55 / 10, scale * 10, scale * 99].map { measure($0, $0) }
+                try self.expect(Set(fixed).count == 1 && fixed[0] <= minimum,
+                                "Fixed \(unit) speeds up to 99 must keep one width: \(fixed)")
+                try self.expect(measure(150 * scale, 0) > fixed[0], "Three-digit fixed-unit values must still expand to fit")
             }
             Store.shared.set(key: "\(title)_speedUnit", value: NetworkSpeedUnitAuto)
-            speed.setValue(input: 99_900_000, output: 99_900_000)
+            try self.expect(measure(4_000, 7_000) == minimum, "Shorter values must return to the stable minimum width")
+        }
+    }
+
+    // Draws a speed widget at 4x and returns, per pixel column, whether the
+    // top or bottom half has ink.
+    private static func inkColumns(_ view: NSView, scale: CGFloat = 4) -> (top: [Bool], bottom: [Bool]) {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
+                                   pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = view.bounds.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        view.displayIgnoringOpacity(view.bounds, in: NSGraphicsContext.current!)
+        NSGraphicsContext.restoreGraphicsState()
+        let half = rep.pixelsHigh / 2
+        let inked = { (rows: Range<Int>) in
+            (0..<rep.pixelsWide).map { x in rows.contains { y in (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 } }
+        }
+        return (inked(0..<half), inked(half..<rep.pixelsHigh))
+    }
+
+    private static func testSpeedArrowGap() throws {
+        // The widest two-row value sits just clear of the arrowheads.
+        let title = "Layout speed arrow gap"
+        Store.shared.set(key: "\(title)_speed_mode", value: "twoRows")
+        Store.shared.set(key: "\(title)_speed_shortUnits", value: true)
+        let speed = SpeedWidget(title: title, config: ["Icon": "arrows"])
+        speed.setValue(input: 9_900_000, output: 5_500)
+        self.draw(speed)
+        self.drainUpdates()
+        let columns = self.inkColumns(speed)
+        let inked = zip(columns.top, columns.bottom).map { $0 || $1 }
+        guard let arrowStart = inked.firstIndex(of: true),
+              let arrowEnd = inked[arrowStart...].firstIndex(of: false),
+              let textStart = inked[arrowEnd...].firstIndex(of: true) else {
+            throw LayoutFailure(description: "The speed arrows and values must both be drawn")
+        }
+        let gap = CGFloat(textStart - arrowEnd) / 4
+        try self.expect(gap >= 0.75 && gap <= 2, "Two-row speed values need a small gap after the arrows, got \(gap)pt")
+    }
+
+    private static func testSpeedUnitColumn() throws {
+        // Right-aligned values keep the left edges of different unit letters in
+        // one column; a plain right-aligned string would offset K from M by ~2pt.
+        let title = "Layout speed unit column"
+        Store.shared.set(key: "\(title)_speed_mode", value: "twoRows")
+        Store.shared.set(key: "\(title)_speed_shortUnits", value: true)
+        let speed = SpeedWidget(title: title, config: ["Icon": "none"])
+        for (input, output) in [(16_000, 880_000), (880_000, 16_000), (5_500, 2_000_000_000)] as [(Int64, Int64)] {
+            speed.setValue(input: input, output: output)
             self.draw(speed)
             self.drainUpdates()
-            try self.expect(speed.frame.width > minimum, "Longer speed values must still expand to fit")
-            speed.setValue(input: 4_000, output: 7_000)
-            self.draw(speed)
-            self.drainUpdates()
-            try self.expect(speed.frame.width == minimum, "Shorter values must return to the stable minimum width")
+            let columns = self.inkColumns(speed)
+            let unitStart = { (row: [Bool]) -> Int? in
+                guard let last = row.lastIndex(of: true), let gap = row[..<last].lastIndex(of: false) else { return nil }
+                return gap + 1
+            }
+            guard let top = unitStart(columns.top), let bottom = unitStart(columns.bottom) else {
+                throw LayoutFailure(description: "Both speed rows must draw a number and a unit")
+            }
+            try self.expect(abs(top - bottom) <= 2, "Unit letters must share a left edge, got \(top) and \(bottom) at 4x")
         }
     }
 

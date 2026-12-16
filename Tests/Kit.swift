@@ -102,6 +102,45 @@ class KitTests: XCTestCase {
         XCTAssertEqual(Units(bytes: 500_000).getReadableSpeed(base: .bit, unit: "MB", shortUnits: true), "4M")
     }
 
+    func testUnitsGetCompactSpeedTuple() throws {
+        let speed = { (bytes: Int64, base: DataSizeBase, unit: String) -> String in
+            let tuple = Units(bytes: bytes).getCompactSpeedTuple(base: base, unit: unit)
+            return tuple.0 + String(tuple.1.prefix(1))
+        }
+        // One decimal below 10, whole numbers up to 99, then the next unit as 0.x.
+        XCTAssertEqual(speed(-5, .byte, NetworkSpeedUnitAuto), "0K")
+        XCTAssertEqual(speed(0, .byte, NetworkSpeedUnitAuto), "0K")
+        XCTAssertEqual(speed(40, .byte, NetworkSpeedUnitAuto), "0K")
+        XCTAssertEqual(speed(500, .byte, NetworkSpeedUnitAuto), "0.5K")
+        XCTAssertEqual(speed(5_500, .byte, NetworkSpeedUnitAuto), "5.5K")
+        XCTAssertEqual(speed(9_940, .byte, NetworkSpeedUnitAuto), "9.9K")
+        XCTAssertEqual(speed(9_950, .byte, NetworkSpeedUnitAuto), "10K")
+        XCTAssertEqual(speed(15_700, .byte, NetworkSpeedUnitAuto), "16K")
+        XCTAssertEqual(speed(99_400, .byte, NetworkSpeedUnitAuto), "99K")
+        XCTAssertEqual(speed(99_500, .byte, NetworkSpeedUnitAuto), "0.1M")
+        XCTAssertEqual(speed(880_000, .byte, NetworkSpeedUnitAuto), "0.9M")
+        XCTAssertEqual(speed(999_600, .byte, NetworkSpeedUnitAuto), "1.0M")
+        XCTAssertEqual(speed(8_947_141, .byte, NetworkSpeedUnitAuto), "8.9M")
+        XCTAssertEqual(speed(15_700_000, .byte, NetworkSpeedUnitAuto), "16M")
+        XCTAssertEqual(speed(150_000_000, .byte, NetworkSpeedUnitAuto), "0.2G")
+        XCTAssertEqual(speed(2_000_000_000, .byte, NetworkSpeedUnitAuto), "2.0G")
+        XCTAssertEqual(speed(150_000_000_000, .byte, NetworkSpeedUnitAuto), "0.2T")
+        XCTAssertEqual(speed(150_000_000_000_000, .byte, NetworkSpeedUnitAuto), "150T")
+        XCTAssertEqual(speed(12_000, .bit, NetworkSpeedUnitAuto), "96K")
+        XCTAssertEqual(speed(12_500, .bit, NetworkSpeedUnitAuto), "0.1M")
+        XCTAssertEqual(speed(500_000, .bit, NetworkSpeedUnitAuto), "4.0M")
+        XCTAssertEqual(Units(bytes: 880_000).getCompactSpeedTuple().1, "MB/s")
+        XCTAssertEqual(Units(bytes: 880_000).getCompactSpeedTuple(base: .bit).1, "Mb/s")
+        // Fixed units use the same rounding but never change unit.
+        XCTAssertEqual(speed(40_000, .byte, "MB"), "0M")
+        XCTAssertEqual(speed(500_000, .byte, "MB"), "0.5M")
+        XCTAssertEqual(speed(15_700_000, .byte, "MB"), "16M")
+        XCTAssertEqual(speed(150_000_000, .byte, "MB"), "150M")
+        XCTAssertEqual(speed(1_500_000, .byte, "KB"), "1500K")
+        XCTAssertEqual(speed(500_000, .bit, "MB"), "4.0M")
+        XCTAssertEqual(Units(bytes: 2_500_000).getReadableSpeed(), "2.5 MB/s", "Popups keep their own format")
+    }
+    
     func testUnitsGetReadableSpeed_hiddenUnitsOverrideShortUnits() throws {
         XCTAssertEqual(Units(bytes: 20_000).getReadableSpeed(omitUnits: true, shortUnits: true), "20")
         XCTAssertEqual(Units(bytes: 500_000).getReadableSpeed(base: .bit, unit: "MB", omitUnits: true, shortUnits: true), "4")

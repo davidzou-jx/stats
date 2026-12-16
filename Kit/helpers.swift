@@ -175,6 +175,33 @@ public struct Units {
         }
     }
     
+    /// Compact speed for the menu bar: one decimal below 10, otherwise a whole
+    /// number. Automatic units move up before reaching 100, so 880 KB/s reads
+    /// 0.9 MB/s and 500 B/s reads 0.5 KB/s.
+    public func getCompactSpeedTuple(base: DataSizeBase = .byte, unit: String = NetworkSpeedUnitAuto) -> (String, String) {
+        let stringBase = base == .byte ? "B" : "b"
+        let multiplier: Double = base == .byte ? 1 : 8
+        let format = { (value: Double) -> String in
+            let tenths = (value * 10).rounded()
+            if tenths == 0 { return "0" }
+            if tenths < 100 { return String(format: "%.1f", tenths / 10) }
+            return String(Int(value.rounded()))
+        }
+        
+        if let fixedUnit = networkSpeedSizeUnit(from: unit), let speedPrefix = networkSpeedPrefix(from: unit) {
+            return (format(max(0, self.toUnit(fixedUnit) * multiplier)), "\(speedPrefix)\(stringBase)/s")
+        }
+        
+        let prefixes = ["K", "M", "G", "T"]
+        var value = max(0, Double(self.bytes) * multiplier) / 1_000
+        var index = 0
+        while value.rounded() >= 100 && index < prefixes.count - 1 {
+            value /= 1_000
+            index += 1
+        }
+        return (format(value), "\(prefixes[index])\(stringBase)/s")
+    }
+    
     public func getReadableSpeed(base: DataSizeBase = .byte, unit: String = NetworkSpeedUnitAuto, omitUnits: Bool = false, shortUnits: Bool = false) -> String {
         let readable = self.getReadableTuple(base: base, unit: unit)
         let unitLabel = shortUnits ? String(readable.1.prefix(1)) : readable.1
