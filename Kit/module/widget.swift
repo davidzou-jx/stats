@@ -28,6 +28,7 @@ public enum widget_t: String {
     case state = "state"
     case text = "text"
     case icon = "icon"
+    case cpuRam = "cpu_ram"
     
     public func new(module: String, config: NSDictionary, defaultWidget: widget_t, icon: NSImage? = nil) -> SWidget? {
         guard let widgetConfig: NSDictionary = config[self.rawValue] as? NSDictionary else { return nil }
@@ -69,6 +70,8 @@ public enum widget_t: String {
             return TextWidget(title: module, preview: preview)
         case .icon:
             return IconWidget(title: module, config: widgetConfig, icon: icon, preview: preview)
+        case .cpuRam:
+            return CPURAMWidget(title: module, config: widgetConfig, preview: preview)
         default: return nil
         }
     }
@@ -136,11 +139,23 @@ public enum widget_t: String {
         case .state: return localizedString("State widget")
         case .text: return localizedString("Text widget")
         case .icon: return localizedString("Icon widget")
+        case .cpuRam: return localizedString("CPU/RAM widget")
         default: return ""
         }
     }
 }
 extension widget_t: CaseIterable {}
+
+// Which module's popup a click opens, and the modules to offer in the popup's selector.
+public struct PopupTarget {
+    public let module: String
+    public let switcher: [String]?
+    
+    public init(module: String, switcher: [String]? = nil) {
+        self.module = module
+        self.switcher = switcher
+    }
+}
 
 public protocol widget_p: NSView {
     var widthHandler: (() -> Void)? { get set }
@@ -238,6 +253,9 @@ open class WidgetWrapper: NSView, widget_p {
     }
     
     open func settings() -> NSView { return NSView() }
+    
+    // Widgets that show several modules choose the popup for a click at `point` (in the widget's coordinates).
+    open func popupTarget(at point: NSPoint) -> PopupTarget? { return nil }
     
     open override func mouseDown(with event: NSEvent) {
         if let f = self.onClick {
@@ -382,14 +400,30 @@ public class SWidget {
         }
     }
     
+    // Keys that send a click on this widget to the popup its item chooses for the pointer position.
+    public func popupRoute() -> [String: Any]? {
+        guard let item = self.item as? WidgetWrapper, let window = item.window else { return nil }
+        let point = item.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+        guard let target = item.popupTarget(at: point) else { return nil }
+        var route: [String: Any] = ["module": target.module, "widget": self.type]
+        if let switcher = target.switcher {
+            route["switcher"] = switcher
+        }
+        return route
+    }
+    
     @objc private func togglePopup() {
         if let item = self.menuBarItem, let window = item.button?.window {
-            NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: [
+            var userInfo: [String: Any] = [
                 "module": self.module,
                 "widget": self.type,
                 "origin": window.frame.origin,
                 "center": window.frame.width/2
-            ])
+            ]
+            if let route = self.popupRoute() {
+                userInfo.merge(route) { $1 }
+            }
+            NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: userInfo)
         }
     }
 }
@@ -537,11 +571,18 @@ public class MenuBar {
     
     @objc private func togglePopup() {
         if let item = self.menuBarItem, let window = item.button?.window {
-            NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: [
+            var userInfo: [String: Any] = [
                 "module": self.moduleName,
                 "origin": window.frame.origin,
                 "center": window.frame.width/2
-            ])
+            ]
+            let x = self.view.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil).x
+            if let widget = self.activeWidgets.first(where: {
+                $0.item.superview === self.view && $0.item.frame.minX <= x && x < $0.item.frame.maxX
+            }), let route = widget.popupRoute() {
+                userInfo.merge(route) { $1 }
+            }
+            NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: userInfo)
         }
     }
     

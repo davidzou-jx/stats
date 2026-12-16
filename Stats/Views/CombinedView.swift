@@ -379,6 +379,9 @@ private class CombinedGroup: NSObject {
         let widgets = module.menuBar.activeWidgets.map { ($0, $0.item.frame) }
         if let (widget, _) = self.item(at: widgetLocation.x, in: widgets) {
             userInfo["widget"] = widget.type
+            if let route = widget.popupRoute() {
+                userInfo.merge(route) { $1 }
+            }
         }
         NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: userInfo)
     }

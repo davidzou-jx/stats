@@ -28,7 +28,8 @@ struct WidgetLayoutTests {
         try self.testCombinedDisplayMigration()
         try self.testGroupedSummaries()
         try self.testAlternateGroupClicks()
-        print("Widget layout regressions passed (exact widths, resize timing, coalescing, stable hierarchy, visibility, ordering, short units, separators, empty groups, summary migration/routing and alternate group clicks).")
+        try self.testCPURAMWidget()
+        print("Widget layout regressions passed (exact widths, resize timing, coalescing, stable hierarchy, visibility, ordering, short units, separators, empty groups, summary migration/routing, alternate group clicks and the CPU/RAM widget).")
     }
 
     private static func expect(_ condition: Bool, _ message: String) throws {
@@ -372,6 +373,65 @@ struct WidgetLayoutTests {
         CombinedModulesWidget.current = .bars
         try self.expect(group.handleAlternateClick(event) != nil, "Summary display clicks must keep their combined popup")
         CombinedModulesWidget.current = .widgets
+    }
+
+    private static func testCPURAMWidget() throws {
+        for (value, text) in [(0.0, "0%"), (0.004, "0%"), (0.05, "5%"), (0.585, "59%"), (0.994, "99%"), (0.995, "99%"), (1.0, "99%"), (1.7, "99%"), (-0.2, "0%")] {
+            try self.expect(CPURAMWidget.format(value, percentageSign: true) == text, "\(value) must display as \(text)")
+        }
+        try self.expect(CPURAMWidget.format(nil, percentageSign: true) == "-" && CPURAMWidget.format(.nan, percentageSign: false) == "-",
+                        "Missing readings must show a placeholder")
+        try self.expect(CPURAMWidget.format(0.42, percentageSign: false) == "42", "The percentage sign must be optional")
+
+        let stack = StackWidget(title: "CPU/RAM stack reference", config: nil)
+        var widths: [String: CGFloat] = [:]
+        for label in ["full", "short", "none"] {
+            for sign in [true, false] {
+                let title = "CPU/RAM \(label) \(sign)"
+                Store.shared.set(key: "\(title)_cpu_ram_label", value: label)
+                Store.shared.set(key: "\(title)_cpu_ram_percentageSign", value: sign)
+                let widget = CPURAMWidget(title: title, config: nil)
+                try self.expect(widget.frame.minY == stack.frame.minY && widget.frame.height == stack.frame.height,
+                                "The widget must share the two-row stack's height and vertical position")
+                let initial = widget.frame.width
+                for (cpu, ram) in [(nil, nil), (0.0, 0.01), (0.07, 0.5), (0.99, 1.0), (1.4, 0.995)] as [(Double?, Double?)] {
+                    widget.setValue(cpu, for: "CPU")
+                    widget.setValue(ram, for: "RAM")
+                    self.drainUpdates()
+                    self.draw(widget)
+                    self.drainUpdates()
+                    try self.expect(widget.frame.width == initial, "Two-digit values must never change the width (\(label), sign \(sign))")
+                }
+                widths["\(label) \(sign)"] = initial
+            }
+        }
+        try self.expect(widths["full true"]! > widths["short true"]! && widths["short true"]! > widths["none true"]!,
+                        "Shorter labels must take less space")
+        try self.expect(widths["none true"]! > widths["none false"]!, "Hiding the percentage sign must save its width")
+
+        let title = "CPU/RAM routing"
+        Store.shared.set(key: "\(title)_cpu_ram_popupSelector", value: false)
+        let widget = CPURAMWidget(title: title, config: nil)
+        let top = NSPoint(x: 2, y: widget.bounds.maxY - 1)
+        let bottom = NSPoint(x: 2, y: 1)
+        try self.expect(widget.popupTarget(at: top)?.module == "CPU", "Without readings a click must still open the CPU popup")
+        NotificationCenter.default.post(name: .moduleSummary, object: nil, userInfo: ["module": "CPU", "value": 0.3])
+        try self.expect(widget.popupTarget(at: bottom)?.module == "CPU", "Without RAM readings the bottom row must fall back to CPU")
+        NotificationCenter.default.post(name: .moduleSummary, object: nil, userInfo: ["module": "RAM", "value": 0.6])
+        NotificationCenter.default.post(name: .moduleSummary, object: nil, userInfo: ["module": "GPU", "value": 0.9])
+        try self.expect(widget.popupTarget(at: top)?.module == "CPU" && widget.popupTarget(at: bottom)?.module == "RAM",
+                        "The top row must open CPU details and the bottom row RAM details")
+        try self.expect(widget.popupTarget(at: top)?.switcher == nil, "The selector must stay off unless enabled")
+
+        Store.shared.set(key: "CPU/RAM selector_cpu_ram_popupSelector", value: true)
+        let selector = CPURAMWidget(title: "CPU/RAM selector", config: nil)
+        selector.setValue(0.3, for: "CPU")
+        try self.expect(selector.popupTarget(at: top)?.switcher == nil, "A selector with one available module must be hidden")
+        selector.setValue(0.6, for: "RAM")
+        try self.expect(selector.popupTarget(at: bottom)?.switcher == ["CPU", "RAM"], "The selector must offer both modules")
+        NotificationCenter.default.post(name: .moduleSummary, object: nil, userInfo: ["module": "RAM"])
+        try self.expect(selector.popupTarget(at: bottom)?.module == "CPU" && selector.popupTarget(at: bottom)?.switcher == nil,
+                        "A disabled RAM module must drop out of the popup routing")
     }
 
 }

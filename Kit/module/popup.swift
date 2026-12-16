@@ -168,6 +168,11 @@ public class PopupWindow: NSPanel, NSWindowDelegate {
         self.delegate = self
     }
     
+    // Shows a selector in place of the title to switch to another module's popup.
+    internal func setSwitcher(_ modules: [String]?, selected: String, callback: @escaping (String) -> Void) {
+        self.viewController.setSwitcher(modules, selected: selected, callback: callback)
+    }
+    
     public func show(at origin: NSPoint) {
         self.setFrameOrigin(origin)
         self.locked = false
@@ -236,6 +241,10 @@ internal class PopupViewController: NSViewController {
     
     fileprivate func setCloseButton(_ state: Bool) {
         self.popup.setCloseButton(state)
+    }
+    
+    fileprivate func setSwitcher(_ modules: [String]?, selected: String, callback: @escaping (String) -> Void) {
+        self.popup.setSwitcher(modules, selected: selected, callback: callback)
     }
 }
 
@@ -346,6 +355,10 @@ internal class PopupView: NSView {
         self.header.setCloseButton(state)
     }
     
+    fileprivate func setSwitcher(_ modules: [String]?, selected: String, callback: @escaping (String) -> Void) {
+        self.header.setSwitcher(modules, selected: selected, callback: callback)
+    }
+    
     internal func appear() {
         self.view?.appear()
         
@@ -418,6 +431,9 @@ internal class PopupView: NSView {
 internal class HeaderView: NSStackView {
     private var titleView: NSTextField? = nil
     private var activityButton: NSButton?
+    private var switcher: NSSegmentedControl? = nil
+    private var switcherModules: [String] = []
+    private var switcherCallback: ((String) -> Void)? = nil
     private var dragStart: NSEvent?
     
     private var title: String = ""
@@ -583,5 +599,48 @@ internal class HeaderView: NSStackView {
         guard state != self.isCloseAction else { return }
         self.isCloseAction = state
         self.setupActionButton()
+    }
+    
+    fileprivate func setSwitcher(_ modules: [String]?, selected: String, callback: @escaping (String) -> Void) {
+        guard let modules, modules.count > 1, let index = modules.firstIndex(of: selected) else {
+            self.switcher?.removeFromSuperview()
+            self.switcher = nil
+            self.switcherModules = []
+            self.switcherCallback = nil
+            self.titleView?.alphaValue = 1
+            return
+        }
+        
+        if self.switcher == nil || self.switcherModules != modules {
+            self.switcher?.removeFromSuperview()
+            let control = NSSegmentedControl(
+                labels: modules.map { localizedString($0) },
+                trackingMode: .selectOne,
+                target: self,
+                action: #selector(self.switchModule)
+            )
+            control.translatesAutoresizingMaskIntoConstraints = false
+            control.focusRingType = .none
+            for i in modules.indices {
+                control.setWidth(64, forSegment: i)
+            }
+            self.addSubview(control)
+            NSLayoutConstraint.activate([
+                control.centerXAnchor.constraint(equalTo: self.centerXAnchor),
+                control.centerYAnchor.constraint(equalTo: self.centerYAnchor)
+            ])
+            self.switcher = control
+            self.switcherModules = modules
+        }
+        self.switcher?.selectedSegment = index
+        self.switcherCallback = callback
+        self.titleView?.alphaValue = 0
+    }
+    
+    @objc private func switchModule(_ sender: NSSegmentedControl) {
+        guard self.switcherModules.indices.contains(sender.selectedSegment) else { return }
+        let module = self.switcherModules[sender.selectedSegment]
+        guard module != self.title else { return }
+        self.switcherCallback?(module)
     }
 }

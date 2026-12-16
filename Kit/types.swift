@@ -363,6 +363,7 @@ public extension Notification.Name {
     static let toggleFanControl = Notification.Name("toggleFanControl")
     static let combinedModulesPopup = Notification.Name("combinedModulesPopup")
     static let combinedGroupsChanged = Notification.Name("combinedGroupsChanged")
+    static let moduleSummary = Notification.Name("moduleSummary")
     static let remoteLoginSuccess = Notification.Name("remoteLoginSuccess")
     static let remoteState = Notification.Name("remoteState")
     static let remoteAuthenticated = Notification.Name("remoteAuthenticated")

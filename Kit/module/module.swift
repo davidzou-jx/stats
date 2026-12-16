@@ -261,6 +261,11 @@ open class Module {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.summaryCallback?(self.moduleType, value)
+            var userInfo: [String: Any] = ["module": self.config.name]
+            if let value {
+                userInfo["value"] = value
+            }
+            NotificationCenter.default.post(name: .moduleSummary, object: nil, userInfo: userInfo)
         }
     }
     
@@ -361,6 +366,7 @@ open class Module {
         }
         
         if !wasVisible || reopen {
+            self.setPopupSwitcher(popup, modules: notification.userInfo?["switcher"] as? [String])
             popup.contentView?.invalidateIntrinsicContentSize()
             
             let windowCenter = popup.contentView!.intrinsicContentSize.width / 2
@@ -378,10 +384,31 @@ open class Module {
             }
             
             popup.show(at: NSPoint(x: x, y: y))
+            if notification.userInfo?["locked"] as? Bool == true {
+                popup.locked = true
+            }
         } else {
             popup.locked = false
             popup.openedBy = nil
             popup.orderOut(nil)
+        }
+    }
+    
+    // A selector switches to another module's popup in the same place, keeping a moved popup pinned.
+    private func setPopupSwitcher(_ popup: PopupWindow, modules: [String]?) {
+        popup.setSwitcher(modules, selected: self.config.name) { [weak popup] module in
+            guard let popup, let modules else { return }
+            var userInfo: [String: Any] = [
+                "module": module,
+                "origin": NSPoint(x: popup.frame.midX, y: popup.frame.maxY + 3),
+                "center": CGFloat(0),
+                "switcher": modules,
+                "locked": popup.locked
+            ]
+            if let widget = popup.openedBy {
+                userInfo["widget"] = widget
+            }
+            NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: userInfo)
         }
     }
     
