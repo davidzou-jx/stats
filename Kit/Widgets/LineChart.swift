@@ -19,41 +19,14 @@ public class LineChart: WidgetWrapper {
     private var valueColorState: Bool = false
     private var gradientFillState: Bool = true
     private var colorState: SColor = .systemAccent
-    private var historyCount: Int = 60
+    private lazy var chartDuration = ChartHistoryDuration.widget("\(self.title)_\(self.type.rawValue)")
+    private var previewEnd: Date?
     private var scaleState: Scale = .none
     
-    private var chart: LineChartView = LineChartView(frame: NSRect(
-        x: 0,
-        y: 0,
-        width: 32,
-        height: Constants.Widget.height - (2*Constants.Widget.margin.y)
-    ), num: 60, animation: false)
+    private let chart = LineChartView(animation: false)
     private var colors: [SColor] = SColor.allCases.filter({ $0 != SColor.cluster })
     private var _value: Double = 0
     private var _pressureLevel: RAMPressure = .normal
-    
-    private var historyNumbers: [KeyValue_p] = [
-        KeyValue_t(key: "30", value: "30"),
-        KeyValue_t(key: "60", value: "60"),
-        KeyValue_t(key: "90", value: "90"),
-        KeyValue_t(key: "120", value: "120")
-    ]
-    private var width: CGFloat {
-        get {
-            switch self.historyCount {
-            case 30:
-                return 24
-            case 60:
-                return 32
-            case 90:
-                return 42
-            case 120:
-                return 52
-            default:
-                return 32
-            }
-        }
-    }
     
     private var boxSettingsView: NSSwitch? = nil
     private var frameSettingsView: NSSwitch? = nil
@@ -92,8 +65,6 @@ public class LineChart: WidgetWrapper {
             height: Constants.Widget.height - (2*Constants.Widget.margin.y)
         ))
         
-        self.canDrawConcurrently = true
-        
         if !preview {
             self.boxState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_box", defaultValue: self.boxState)
             self.frameState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_frame", defaultValue: self.frameState)
@@ -102,11 +73,10 @@ public class LineChart: WidgetWrapper {
             self.valueColorState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_valueColor", defaultValue: self.valueColorState)
             self.gradientFillState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_gradientFill", defaultValue: self.gradientFillState)
             self.colorState = SColor.fromString(Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_color", defaultValue: self.colorState.key))
-            self.historyCount = Store.shared.int(key: "\(self.title)_\(self.type.rawValue)_historyCount", defaultValue: self.historyCount)
+            self.chart.setDuration(self.chartDuration.seconds)
             self.scaleState = Scale.fromString(Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_scale", defaultValue: self.scaleState.key))
             
             self.chart.setScale(self.scaleState)
-            self.chart.reinit(self.historyCount)
         }
         self.chart.setGradientFill(self.gradientFillState)
         
@@ -115,14 +85,14 @@ public class LineChart: WidgetWrapper {
         }
         
         if preview {
-            var list: [DoubleValue] = []
-            for _ in 0..<16 {
-                list.append(DoubleValue(Double.random(in: 0..<1)))
+            let end = Date()
+            self.previewEnd = end
+            for index in 0...15 {
+                self.chart.addValue(DoubleValue(Double.random(in: 0..<1), at: end.addingTimeInterval(Double(index - 15) * 4)))
             }
-            self.chart.setPoints(list)
             self._value = 0.38
         }
-        
+
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         let stringAttributes = [
@@ -153,11 +123,12 @@ public class LineChart: WidgetWrapper {
             pressureLevel = self._pressureLevel
         }
         
-        var width = self.width + (Constants.Widget.margin.x*2)
+        let chartWidth = ChartHistoryDuration.widgetWidth(seconds: self.chart.duration) + 2
+        var width = chartWidth + (Constants.Widget.margin.x*2)
         var x: CGFloat = 0
         let lineWidth = 1 / (NSScreen.main?.backingScaleFactor ?? 1)
         let offset = lineWidth / 2
-        var boxSize: CGSize = CGSize(width: self.width - (Constants.Widget.margin.x*2), height: self.frame.size.height)
+        var boxSize: CGSize = CGSize(width: chartWidth - (Constants.Widget.margin.x*2), height: self.frame.size.height)
         
         var color: NSColor = .controlAccentColor
         switch self.colorState {
@@ -213,7 +184,7 @@ public class LineChart: WidgetWrapper {
         let box = NSBezierPath(roundedRect: NSRect(
             x: x+offset,
             y: offset,
-            width: self.width - offset*2,
+            width: chartWidth - offset*2,
             height: boxSize.height - (offset*2)
         ), xRadius: 2, yRadius: 2)
         
@@ -236,8 +207,7 @@ public class LineChart: WidgetWrapper {
             height: box.bounds.height - offset
         )
         self.chart.setColor(color)
-        self.chart.setFrameSize(chartSize)
-        self.chart.drawChart()
+        self.chart.drawChart(at: self.previewEnd ?? Date(), size: chartSize)
         
         context.restoreGState()
         
@@ -312,11 +282,10 @@ public class LineChart: WidgetWrapper {
                 action: #selector(self.toggleValueColor),
                 state: self.valueColorState
             )),
-            PreferencesRow(localizedString("Number of reads in the chart"), component: self.selectView(
-                action: #selector(self.toggleHistoryCount),
-                items: self.historyNumbers,
-                selected: "\(self.historyCount)"
-            )),
+            self.chartDuration.row { [weak self] seconds in
+                self?.chart.setDuration(seconds)
+                self?.display()
+            },
             PreferencesRow(localizedString("Scaling"), component: self.selectView(
                 action: #selector(self.toggleScale),
                 items: Scale.allCases.filter({ $0 != .fixed }),
@@ -382,14 +351,6 @@ public class LineChart: WidgetWrapper {
         self.gradientFillState = controlState(sender)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_gradientFill", value: self.gradientFillState)
         self.chart.setGradientFill(self.gradientFillState)
-        self.display()
-    }
-    
-    @objc private func toggleHistoryCount(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.historyCount = value
-        Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_historyCount", value: value)
-        self.chart.reinit(value)
         self.display()
     }
     

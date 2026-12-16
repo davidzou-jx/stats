@@ -5,6 +5,81 @@ import Darwin
 @testable import Disk
 
 final class RuntimeSafetyTests: XCTestCase {
+    func testChartWindowUsesElapsedTimeAcrossPollingRates() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        for strideSeconds in [1, 5, 15] {
+            let history = LineChartData(duration: 75)
+            for second in stride(from: 0, through: 120, by: strideSeconds) {
+                history.append(DoubleValue(Double(second), at: start.addingTimeInterval(Double(second))))
+            }
+            let plot = history.plot(at: start.addingTimeInterval(120))
+            let samples = plot.points.compactMap { $0 }
+            XCTAssertEqual(samples.first?.value, 45)
+            XCTAssertEqual(samples.last?.value, 120)
+            XCTAssertEqual(plot.position(of: start.addingTimeInterval(60)), 0.2, accuracy: 0.0001)
+            XCTAssertTrue(history.snapshot(at: start.addingTimeInterval(196)).isEmpty)
+        }
+    }
+
+    func testChartDurationChangesPreserveTimestampsAndBreaks() {
+        let history = LineChartData(duration: 120)
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        for second in [0.0, 1, 2, 3, 43, 44] {
+            history.append(DoubleValue(second, at: start.addingTimeInterval(second)))
+        }
+        let end = start.addingTimeInterval(44)
+        XCTAssertEqual(history.snapshot(at: end).map { $0?.value }, [0, 1, 2, 3, nil, 43, 44])
+        history.setDuration(30)
+        XCTAssertEqual(history.snapshot(at: end).map { $0?.value }, [43, 44])
+        history.setDuration(300)
+        let plot = history.plot(at: end)
+        XCTAssertEqual(plot.points.map { $0?.value }, [43, 44])
+        XCTAssertEqual(plot.position(of: end.addingTimeInterval(-1)), 299.0 / 300, accuracy: 0.0001)
+    }
+
+    func testLongChartHistoryRetainsBoundedTrend() throws {
+        let history = LineChartData(duration: 86400)
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        for second in 0...86400 {
+            let baseline = second < 43200 ? 0.2 : 0.8
+            let noise = second.isMultiple(of: 2) ? 0.1 : -0.1
+            history.append(DoubleValue(baseline + noise, at: start.addingTimeInterval(Double(second))))
+        }
+        let samples = history.snapshot(at: start.addingTimeInterval(86400)).compactMap { $0 }
+        XCTAssertLessThan(samples.count, 1500)
+        let first = try XCTUnwrap(samples.first)
+        XCTAssertLessThan(first.ts.timeIntervalSince(start), 180)
+        XCTAssertEqual(first.value, 0.2, accuracy: 0.01)
+        let afternoon = try XCTUnwrap(samples.first { $0.ts.timeIntervalSince(start) >= 54000 })
+        XCTAssertEqual(afternoon.value, 0.8, accuracy: 0.01)
+        XCTAssertEqual(samples.last?.ts, start.addingTimeInterval(86400))
+
+        let widget = history.plot(at: start.addingTimeInterval(86400), columns: 60)
+        let trend = widget.points.compactMap { $0 }
+        XCTAssertLessThanOrEqual(trend.count, 61)
+        XCTAssertEqual(try XCTUnwrap(trend.first).value, 0.2, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(trend.dropLast().last).value, 0.8, accuracy: 0.01)
+        XCTAssertEqual(history.snapshot(at: widget.end).count, samples.count)
+    }
+
+    func testBatteryDurationKeepsChargingSpansAndLimitsStaleReadings() throws {
+        let history = BatteryChartData(duration: 86400)
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        for second in 0...300 {
+            history.append(0.5, charging: true, connected: true, at: start.addingTimeInterval(Double(second)))
+        }
+        let end = start.addingTimeInterval(400)
+        history.append(0.6, charging: false, connected: false, at: end)
+        let snapshot = history.history(at: end)
+        XCTAssertEqual(snapshot.duration, 86400)
+        let charging = snapshot.periods.filter { $0.sample.charging }
+        XCTAssertLessThan(charging.count, 10)
+        XCTAssertEqual(charging.first?.sample.start, start)
+        XCTAssertEqual(charging.last?.end, start.addingTimeInterval(310))
+        history.setDuration(60)
+        XCTAssertEqual(history.history(at: end).periods.map { $0.sample.value }, [0.6])
+    }
+
     func testCommandDrainsBothPipes() {
         let result = runCommand(path: "/bin/sh", arguments: ["-c", "head -c 262144 /dev/zero >&2; head -c 262144 /dev/zero"], timeout: 5)
         XCTAssertTrue(result.succeeded, result.failure ?? "unexpected exit")

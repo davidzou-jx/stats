@@ -437,13 +437,128 @@ public let FanValues: [KeyValue_t] = [
     KeyValue_t(key: "percentage", value: "Percentage", additional: FanValue.percentage)
 ]
 
-public var LineChartHistory: [KeyValue_p] = [
-    KeyValue_t(key: "60", value: "1 minute"),
-    KeyValue_t(key: "120", value: "2 minutes"),
-    KeyValue_t(key: "180", value: "3 minutes"),
-    KeyValue_t(key: "300", value: "5 minutes"),
-    KeyValue_t(key: "600", value: "10 minutes")
-]
+public struct ChartHistoryDuration {
+    private let key: String
+    private let defaultValue: Int
+    private static let range = 1...(365 * 24 * 3600)
+
+    public init(key: String, defaultValue: Int) {
+        self.key = key
+        self.defaultValue = defaultValue
+    }
+
+    static func widget(_ prefix: String) -> ChartHistoryDuration {
+        // Old widget choices were counts at the default one-second polling rate.
+        let previous = Store.shared.int(key: "\(prefix)_historyCount", defaultValue: 60)
+        return ChartHistoryDuration(key: "\(prefix)_historyDuration", defaultValue: [30, 60, 90, 120].contains(previous) ? previous : 60)
+    }
+
+    static func widgetWidth(seconds: Int) -> CGFloat {
+        switch seconds {
+        case ...30: return 22
+        case ...60: return 30
+        case ...90: return 40
+        default: return 50
+        }
+    }
+
+    public var seconds: Int {
+        let value = Store.shared.int(key: self.key, defaultValue: self.defaultValue)
+        return Self.range.contains(value) ? value : self.defaultValue
+    }
+
+    public func row(onChange: @escaping (Int) -> Void) -> PreferencesRow {
+        let menu = DurationMenu(seconds: self.seconds) { value in
+            Store.shared.set(key: self.key, value: value)
+            onChange(value)
+        }
+        return PreferencesRow(localizedString("Chart history"), component: menu)
+    }
+
+    private final class DurationMenu: NSPopUpButton {
+        private let onChange: (Int) -> Void
+        private var seconds: Int
+        private let durationFormatter = DateComponentsFormatter()
+
+        init(seconds: Int, onChange: @escaping (Int) -> Void) {
+            self.seconds = seconds
+            self.onChange = onChange
+            super.init(frame: .zero, pullsDown: false)
+            self.durationFormatter.unitsStyle = .abbreviated
+            self.durationFormatter.allowedUnits = [.day, .hour, .minute, .second]
+            self.target = self
+            self.action = #selector(self.change)
+            self.reload()
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        private func reload() {
+            self.removeAllItems()
+            var presets = [30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600, 21600, 86400]
+            if !presets.contains(self.seconds) { presets.append(self.seconds) }
+            for seconds in presets.sorted() {
+                let title = self.durationFormatter.string(from: TimeInterval(seconds)) ?? "\(seconds) s"
+                self.addItem(withTitle: title)
+                self.lastItem?.tag = seconds
+            }
+            self.menu?.addItem(.separator())
+            self.addItem(withTitle: localizedString("Custom..."))
+            self.lastItem?.tag = 0
+            self.selectItem(withTag: self.seconds)
+        }
+
+        @objc private func change() {
+            var value = self.selectedTag()
+            if value == 0 {
+                self.selectItem(withTag: self.seconds)
+                guard let custom = self.customDuration() else { return }
+                value = custom
+            }
+            guard value != self.seconds else { return }
+            self.seconds = value
+            self.reload()
+            self.onChange(value)
+        }
+
+        private func customDuration() -> Int? {
+            let alert = NSAlert()
+            alert.messageText = localizedString("Chart history")
+            alert.addButton(withTitle: localizedString("Save"))
+            alert.addButton(withTitle: localizedString("Cancel"))
+            let field = NSTextField(frame: NSRect(x: 0, y: 2, width: 110, height: 24))
+            let units = NSPopUpButton(frame: NSRect(x: 116, y: 0, width: 80, height: 28))
+            for (unit, multiplier) in [(UnitDuration.seconds, 1), (.minutes, 60), (.hours, 3600)] {
+                units.addItem(withTitle: unit.symbol)
+                units.lastItem?.tag = multiplier
+                if self.seconds.isMultiple(of: multiplier) {
+                    units.selectItem(withTag: multiplier)
+                    field.stringValue = String(self.seconds / multiplier)
+                }
+            }
+            let input = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 28))
+            input.addSubview(field)
+            input.addSubview(units)
+            alert.accessoryView = input
+            alert.window.initialFirstResponder = field
+            let range = ChartHistoryDuration.range
+            let maximum = self.durationFormatter.string(from: TimeInterval(range.upperBound)) ?? "365 d"
+            alert.informativeText = "1 \(UnitDuration.seconds.symbol) – \(maximum)"
+            while alert.runModal() == .alertFirstButtonReturn {
+                let multiplier = units.selectedTag()
+                if let value = Int(field.stringValue.trimmingCharacters(in: .whitespaces)),
+                   value > 0, value <= range.upperBound / multiplier {
+                    return value * multiplier
+                }
+                NSSound.beep()
+                field.selectText(nil)
+            }
+            return nil
+        }
+    }
+}
 
 public struct SizeUnit: KeyValue_p, Equatable {
     public let key: String

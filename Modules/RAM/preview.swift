@@ -15,9 +15,9 @@ import Kit
 internal class Preview: PreviewWrapper {
     private var latestProcesses: [TopProcess]?
     private var latestLoad: RAM_Usage?
-    private let loadHistory = LineChartData(capacity: 600)
-    private let pressureHistory = LineChartData(capacity: 600)
-    private let swapHistory = LineChartData(capacity: 600)
+    private lazy var loadHistory = LineChartData(duration: self.chartDuration.seconds)
+    private lazy var pressureHistory = LineChartData(duration: self.chartDuration.seconds)
+    private lazy var swapHistory = LineChartData(duration: self.chartDuration.seconds)
     
     private var usageCircle: PieChartView? = nil
     private var bar: BarChartView? = nil
@@ -56,6 +56,8 @@ internal class Preview: PreviewWrapper {
         Store.shared.int(key: "\(self.module.stringValue)_processes", defaultValue: 8)
     }
     
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.module.stringValue)_previewChartHistory", defaultValue: 600)
+
     public init(_ module: ModuleType) {
         super.init(type: module)
     }
@@ -70,7 +72,14 @@ internal class Preview: PreviewWrapper {
         splitView.addArrangedSubview(PreferencesSection(title: localizedString("Swap"), [self.swapView()]))
         
         self.addArrangedSubview(PreferencesSection([self.usageView()]))
-        self.addArrangedSubview(PreferencesSection(title: localizedString("Usage history"), [self.historyView()]))
+        self.addArrangedSubview(PreferencesSection(title: localizedString("Usage history"), [
+            self.historyView(),
+            self.chartDuration.row { [weak self] seconds in
+                self?.loadLineChart?.setDuration(seconds)
+                self?.pressureLineChart?.setDuration(seconds)
+                self?.swapLineChart?.setDuration(seconds)
+            }
+        ]))
         self.addArrangedSubview(splitView)
         
         self.addArrangedSubview(self.topProcesses())

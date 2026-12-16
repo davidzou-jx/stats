@@ -14,7 +14,7 @@ import Kit
 
 internal class Popup: PopupWrapper {
     private var driveHistories: [String: NetworkChartData] = [:]
-    private var chartHistory: Int = 180
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.title)_chartHistory", defaultValue: 180)
     private var mainColorState: SColor = .secondBlue
     private var mainColor: NSColor { self.mainColorState.additional as? NSColor ?? NSColor.systemBlue }
     private var readColorState: SColor = .secondBlue
@@ -37,7 +37,7 @@ internal class Popup: PopupWrapper {
     private weak var writeField: NSTextField?
     
     private weak var chart: NetworkChartView?
-    private let activityHistory = NetworkChartData(capacity: 180)
+    private lazy var activityHistory = NetworkChartData(duration: self.chartDuration.seconds)
     
     private weak var details: DetailsView?
     private var detailsState: Bool {
@@ -76,8 +76,6 @@ internal class Popup: PopupWrapper {
         self.distribution = .fill
         self.spacing = 0
         
-        self.chartHistory = Store.shared.int(key: "\(self.title)_chartHistory", defaultValue: self.chartHistory)
-        self.activityHistory.resize(self.chartHistory)
         self.mainColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_mainColor", defaultValue: self.mainColorState.key))
         self.readColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_readColor", defaultValue: self.readColorState.key))
         self.writeColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_writeColor", defaultValue: self.writeColorState.key))
@@ -178,7 +176,7 @@ internal class Popup: PopupWrapper {
         
         let chart = NetworkChartView(
             frame: NSRect(x: 0, y: 1, width: view.frame.width, height: separator.frame.origin.y - 2),
-            num: self.chartHistory, outColor: self.writeColor, inColor: self.readColor, history: self.activityHistory
+            outColor: self.writeColor, inColor: self.readColor, history: self.activityHistory
         )
         self.chart = chart
         view.isHidden = self.mainDiskID == nil
@@ -299,7 +297,7 @@ internal class Popup: PopupWrapper {
             if let view = self.diskViews.first(where: { $0.uuid == drive.uuid }) {
                 view.update(drive)
             } else {
-                let history = self.driveHistories[drive.uuid] ?? NetworkChartData(capacity: 30)
+                let history = self.driveHistories[drive.uuid] ?? NetworkChartData(duration: self.chartDuration.seconds)
                 self.driveHistories[drive.uuid] = history
                 let view = DiskView(
                     width: Constants.Popup.width,
@@ -349,7 +347,7 @@ internal class Popup: PopupWrapper {
         self.activity = value
         let date = Date()
         value.forEach { drive in
-            let history = self.driveHistories[drive.uuid] ?? NetworkChartData(capacity: 30)
+            let history = self.driveHistories[drive.uuid] ?? NetworkChartData(duration: self.chartDuration.seconds)
             self.driveHistories[drive.uuid] = history
             let write = Double(drive.activity.write)
             let read = Double(drive.activity.read)
@@ -444,11 +442,11 @@ internal class Popup: PopupWrapper {
         ]))
         
         view.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Chart history"), component: self.selectView(
-                action: #selector(self.toggleChartHistory),
-                items: LineChartHistory,
-                selected: "\(self.chartHistory)"
-            )),
+            self.chartDuration.row { [weak self] seconds in
+                self?.activityHistory.setDuration(seconds)
+                self?.chart?.historyUpdated()
+                self?.driveHistories.values.forEach { $0.setDuration(seconds) }
+            },
             PreferencesRow(localizedString("Reverse order"), component: self.switchView(
                 action: #selector(self.toggleReverseOrder),
                 state: self.reverseOrderState
@@ -491,13 +489,6 @@ internal class Popup: PopupWrapper {
                 view.setChartColor(read: color)
             }
         }
-    }
-    @objc private func toggleChartHistory(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.chartHistory = value
-        self.activityHistory.resize(value)
-        Store.shared.set(key: "\(self.title)_chartHistory", value: value)
-        self.chart?.reinit(value)
     }
     @objc private func toggleReverseOrder(_ sender: NSControl) {
         self.reverseOrderState = controlState(sender)
@@ -765,7 +756,7 @@ internal class ChartView: NSStackView {
             y: 1,
             width: self.frame.width - 70 - Constants.Popup.margins,
             height: self.frame.height - 2
-        ), num: 30, minMax: false, reversedOrder: self.reverseOrder, outColor: self.writeColor, inColor: self.readColor, history: history)
+        ), minMax: false, reversedOrder: self.reverseOrder, outColor: self.writeColor, inColor: self.readColor, history: history)
         chart.setTooltipState(false)
         self.chart = chart
         

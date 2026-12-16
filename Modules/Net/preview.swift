@@ -16,7 +16,7 @@ internal class Preview: PreviewWrapper {
     private var latestProcesses: [Network_Process]?
     private var latestUsage: Network_Usage?
     private var latestConnectivity: Network_Connectivity?
-    private let chartHistory = NetworkChartData(capacity: 600)
+    private lazy var chartHistory = NetworkChartData(duration: self.chartDuration.seconds)
     private let connectivityHistory = GridChartData(capacity: 300)
     
     private var chart: NetworkChartView? = nil
@@ -84,6 +84,8 @@ internal class Preview: PreviewWrapper {
         networkSpeedUnit(from: Store.shared.string(key: "\(self.module.stringValue)_speedUnit", defaultValue: NetworkSpeedUnitAuto)).key
     }
     
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.module.stringValue)_previewChartHistory", defaultValue: 600)
+
     public init(_ module: ModuleType) {
         super.init(type: module)
     }
@@ -92,7 +94,12 @@ internal class Preview: PreviewWrapper {
         self.loadColors()
         
         self.addArrangedSubview(PreferencesSection([self.usageView()]))
-        self.addArrangedSubview(PreferencesSection([self.historyView()]))
+        self.addArrangedSubview(PreferencesSection([
+            self.historyView(),
+            self.chartDuration.row { [weak self] seconds in
+                self?.chart?.setDuration(seconds)
+            }
+        ]))
         self.addArrangedSubview(PreferencesSection(title: localizedString("Connectivity history"), [self.connectivityView()]))
         
         let splitView = NSStackView()
@@ -196,7 +203,7 @@ internal class Preview: PreviewWrapper {
         view.spacing = Constants.Settings.margin*2
         view.heightAnchor.constraint(equalToConstant: 140).isActive = true
         
-        let chart = NetworkChartView(num: 600, history: self.chartHistory)
+        let chart = NetworkChartView(history: self.chartHistory)
         self.chart = chart
         chart.setColors(in: self.downloadColor, out: self.uploadColor)
         chart.setLegend(x: true, y: false)

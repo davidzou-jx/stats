@@ -46,6 +46,7 @@ internal class Popup: PopupWrapper {
     private static let indentedPowerKeys: Set<String> = [
         "Average System Total"
     ]
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.title)_lineChartHistory", defaultValue: 120)
     private var chartHistory: [String: LineChartData] = [:]
     
     private var unknownSensorsState: Bool { Store.shared.bool(key: "Sensors_unknown", defaultValue: false) }
@@ -75,6 +76,9 @@ internal class Popup: PopupWrapper {
         self.settingsView.spacing = Constants.Settings.margin
         
         self.settingsView.addArrangedSubview(PreferencesSection([
+            self.chartDuration.row { [weak self] seconds in
+                self?.chartHistory.values.forEach { $0.setDuration(seconds) }
+            },
             PreferencesRow(localizedString("Keyboard shortcut"), component: KeyboardShartcutView(
                 callback: self.setKeyboardShortcut,
                 value: self.keyboardShortcut
@@ -218,7 +222,7 @@ internal class Popup: PopupWrapper {
                 }
                 ordered.forEach { (s: Sensor_p) in
                     let indent = indentedKeys.contains(s.key) ? 3 : 0
-                    let history = self.chartHistory[s.key] ?? LineChartData(capacity: 120)
+                    let history = self.chartHistory[s.key] ?? LineChartData(duration: self.chartDuration.seconds)
                     self.chartHistory[s.key] = history
                     let sensor = SensorView(s, width: Constants.Popup.width, indent: indent, history: history) { [weak self] in
                         self?.resizeToFitContent()
@@ -229,7 +233,7 @@ internal class Popup: PopupWrapper {
             } else {
                 groups.forEach { (group: SensorGroup) in
                     filtered.filter{ $0.group == group }.forEach { (s: Sensor_p) in
-                        let history = self.chartHistory[s.key] ?? LineChartData(capacity: 120)
+                        let history = self.chartHistory[s.key] ?? LineChartData(duration: self.chartDuration.seconds)
                         self.chartHistory[s.key] = history
                         let sensor = SensorView(s, width: Constants.Popup.width, history: history) { [weak self] in
                             self?.resizeToFitContent()
@@ -249,7 +253,7 @@ internal class Popup: PopupWrapper {
         DispatchQueue.main.async(execute: {
             values.filter({ $0 is Sensor }).forEach { (s: Sensor_p) in
                 let sample = DoubleValue(s.localValue/100, at: date)
-                let history = self.chartHistory[s.key] ?? LineChartData(capacity: 120)
+                let history = self.chartHistory[s.key] ?? LineChartData(duration: self.chartDuration.seconds)
                 self.chartHistory[s.key] = history
                 history.append(sample)
                 if let sensor = self.list[s.key] as? SensorView {
@@ -372,7 +376,7 @@ internal class SensorView: NSStackView {
         FanValue(rawValue: Store.shared.string(key: "Sensors_popup_fanValue", defaultValue: FanValue.percentage.rawValue)) ?? .percentage
     }
     
-    public init(_ sensor: Sensor_p, width: CGFloat, toggleable: Bool = true, indent: Int = 0, history: LineChartData = LineChartData(capacity: 120), callback: @escaping (() -> Void)) {
+    public init(_ sensor: Sensor_p, width: CGFloat, toggleable: Bool = true, indent: Int = 0, history: LineChartData = LineChartData(duration: 120), callback: @escaping (() -> Void)) {
         self.history = history
         self.sizeCallback = callback
         self.chartSuffix = sensor.unit

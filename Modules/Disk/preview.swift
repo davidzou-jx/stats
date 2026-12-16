@@ -17,7 +17,7 @@ internal class Preview: PreviewWrapper {
     private var latestCapacity: Disks?
     private var latestSMART: Disks?
     private var latestActivity: drive?
-    private let chartHistory = NetworkChartData(capacity: 600)
+    private lazy var chartHistory = NetworkChartData(duration: self.chartDuration.seconds)
     
     private var main: disk_s? = nil
     
@@ -83,6 +83,8 @@ internal class Preview: PreviewWrapper {
     private var unsafeShutdownsValueField: ValueField?
     private var mediaErrorsValueField: ValueField?
     
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.module.stringValue)_previewChartHistory", defaultValue: 600)
+
     public init(_ module: ModuleType) {
         self.finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Finder")
         
@@ -104,7 +106,12 @@ internal class Preview: PreviewWrapper {
         self.addArrangedSubview(allDisks)
         self.allDisks = allDisks
         
-        self.addArrangedSubview(PreferencesSection(title: localizedString("Read / Write history"), [self.historyView()]))
+        self.addArrangedSubview(PreferencesSection(title: localizedString("Read / Write history"), [
+            self.historyView(),
+            self.chartDuration.row { [weak self] seconds in
+                self?.chart?.setDuration(seconds)
+            }
+        ]))
         
         let splitView = NSStackView()
         splitView.orientation = .horizontal
@@ -297,7 +304,7 @@ internal class Preview: PreviewWrapper {
         view.spacing = Constants.Settings.margin*2
         view.heightAnchor.constraint(equalToConstant: 140).isActive = true
         
-        let chart = NetworkChartView(frame: .zero, num: 600, history: self.chartHistory)
+        let chart = NetworkChartView(history: self.chartHistory)
         self.chart = chart
         chart.setColors(in: self.readColor, out: self.writeColor)
         chart.setReverseOrder(self.reverseOrderState)

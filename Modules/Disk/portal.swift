@@ -14,6 +14,7 @@ import Kit
 
 public class Portal: PortalWrapper {
     private var circle: PieChartView = PieChartView(drawValue: true)
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.name)_chartHistory", defaultValue: 120)
     private var chart: NetworkChartView? = nil
     
     private var nameField: NSTextField? = nil
@@ -114,7 +115,7 @@ public class Portal: PortalWrapper {
         view.layer?.backgroundColor = NSColor.lightGray.withAlphaComponent(0.1).cgColor
         view.layer?.cornerRadius = Constants.Popup.radius
         
-        let chart = NetworkChartView(num: 120, minMax: false, outColor: self.writeColor, inColor: self.readColor)
+        let chart = NetworkChartView(duration: self.chartDuration.seconds, minMax: false, outColor: self.writeColor, inColor: self.readColor)
         self.chart = chart
         
         view.addArrangedSubview(chart)
@@ -153,6 +154,7 @@ public class Portal: PortalWrapper {
     
     internal func activityCallback(_ value: drive) {
         DispatchQueue.main.async(execute: {
+            self.chart?.setDuration(self.chartDuration.seconds)
             self.chart?.addValue(upload: Double(value.activity.write), download: Double(value.activity.read))
             
             self.writeField?.stringValue = Units(bytes: value.activity.write).getReadableSpeed(base: self.base, unit: self.speedUnit)

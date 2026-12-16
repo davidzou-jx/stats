@@ -13,8 +13,8 @@ import Cocoa
 import Kit
 
 internal class Popup: PopupWrapper {
-    private let chartHistory = LineChartData(capacity: 180)
-    private let memoryHistory = LineChartData(capacity: 180)
+    private lazy var chartHistory = LineChartData(duration: self.chartDuration.seconds)
+    private lazy var memoryHistory = LineChartData(duration: self.chartDuration.seconds)
     private let chartHeight: CGFloat = 90
     
     private let loadCache = PopupCache<GPU_Info>()
@@ -37,7 +37,7 @@ internal class Popup: PopupWrapper {
     
     private var chart: LineChartView? = nil
     private var memoryChart: LineChartView? = nil
-    private var lineChartHistory: Int = 180
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.title)_lineChartHistory", defaultValue: 180)
     private var lineChartScale: Scale = .none
     private var lineChartFixedScale: Double = 1
     
@@ -263,6 +263,12 @@ internal class Popup: PopupWrapper {
         let view = SettingsContainerView()
         
         view.addArrangedSubview(PreferencesSection([
+            self.chartDuration.row { [weak self] seconds in
+                self?.chartHistory.setDuration(seconds)
+                self?.chart?.needsDisplay = true
+                self?.memoryHistory.setDuration(seconds)
+                self?.memoryChart?.needsDisplay = true
+            },
             PreferencesRow(localizedString("Keyboard shortcut"), component: KeyboardShartcutView(
                 callback: self.setKeyboardShortcut,
                 value: self.keyboardShortcut

@@ -13,7 +13,8 @@ import Cocoa
 import Kit
 
 internal class Popup: PopupWrapper {
-    private let chartHistory = BatteryChartData()
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.title)_chartHistory", defaultValue: 600)
+    private lazy var chartHistory = BatteryChartData(duration: self.chartDuration.seconds)
     
     private var dashboardBatteryView: BatteryView? = nil
     private var dashboardBatteryStatus: NSTextField? = nil
@@ -442,6 +443,10 @@ internal class Popup: PopupWrapper {
         let view = SettingsContainerView()
         
         view.addArrangedSubview(PreferencesSection([
+            self.chartDuration.row { [weak self] seconds in
+                self?.chartHistory.setDuration(seconds)
+                self?.chart?.historyUpdated()
+            },
             PreferencesRow(localizedString("Keyboard shortcut"), component: KeyboardShartcutView(
                 callback: self.setKeyboardShortcut,
                 value: self.keyboardShortcut

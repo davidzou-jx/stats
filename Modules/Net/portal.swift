@@ -13,6 +13,7 @@ import Cocoa
 import Kit
 
 public class Portal: PortalWrapper {
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.name)_chartHistory", defaultValue: 120)
     private var chart: NetworkChartView? = nil
     private var initialized: Bool = false
     
@@ -101,7 +102,7 @@ public class Portal: PortalWrapper {
         view.layer?.cornerRadius = Constants.Popup.radius
         
         let chart = NetworkChartView(
-            num: 120,
+            duration: self.chartDuration.seconds,
             minMax: false,
             reversedOrder: self.reverseOrderState,
             outColor: self.uploadColor,
@@ -149,6 +150,7 @@ public class Portal: PortalWrapper {
     
     public func usageCallback(_ value: Network_Usage) {
         DispatchQueue.main.async(execute: {
+            self.chart?.setDuration(self.chartDuration.seconds)
             self.chart?.addValue(upload: Double(value.bandwidth.upload), download: Double(value.bandwidth.download))
             
             guard (self.window?.isVisible ?? false) || !self.initialized else { return }

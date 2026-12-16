@@ -14,7 +14,7 @@ import Kit
 
 // swiftlint:disable:next type_body_length
 internal class Popup: PopupWrapper {
-    private let bandwidthHistory = NetworkChartData(capacity: 180)
+    private lazy var bandwidthHistory = NetworkChartData(duration: self.chartDuration.seconds)
     private let connectivityHistory = GridChartData(capacity: 90)
     private var uploadRow: BandwidthRow? = nil
     private var uploadValue: Int64 = 0
@@ -65,7 +65,7 @@ internal class Popup: PopupWrapper {
     
     private var chart: NetworkChartView? = nil
     private var reverseOrderState: Bool = false
-    private var chartHistory: Int = 180
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.title)_chartHistory", defaultValue: 180)
     private var chartScale: Scale = .none
     private var chartFixedScale: Int = 12
     private var chartFixedScaleSize: SizeUnit = .MB
@@ -122,8 +122,6 @@ internal class Popup: PopupWrapper {
         self.downloadColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_downloadColor", defaultValue: self.downloadColorState.key))
         self.uploadColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_uploadColor", defaultValue: self.uploadColorState.key))
         self.reverseOrderState = Store.shared.bool(key: "\(self.title)_reverseOrder", defaultValue: self.reverseOrderState)
-        self.chartHistory = Store.shared.int(key: "\(self.title)_chartHistory", defaultValue: self.chartHistory)
-        self.bandwidthHistory.resize(self.chartHistory)
         self.chartScale = Scale.fromString(Store.shared.string(key: "\(self.title)_chartScale", defaultValue: self.chartScale.key))
         self.chartFixedScale = Store.shared.int(key: "\(self.title)_chartFixedScale", defaultValue: self.chartFixedScale)
         self.chartFixedScaleSize = SizeUnit.fromString(Store.shared.string(key: "\(self.title)_chartFixedScaleSize", defaultValue: self.chartFixedScaleSize.key))
@@ -276,7 +274,7 @@ internal class Popup: PopupWrapper {
         
         let chart = NetworkChartView(
             frame: NSRect(x: 0, y: 1, width: view.frame.width, height: separator.frame.origin.y - 2),
-            num: self.chartHistory, reversedOrder: self.reverseOrderState, outColor: self.uploadColor, inColor: self.downloadColor,
+            reversedOrder: self.reverseOrderState, outColor: self.uploadColor, inColor: self.downloadColor,
             scale: self.chartScale,
             fixedScale: Double(self.chartFixedScaleSize.toBytes(self.chartFixedScale)),
             history: self.bandwidthHistory
@@ -772,11 +770,10 @@ internal class Popup: PopupWrapper {
         ]))
         
         self.chartPrefSection = PreferencesSection([
-            PreferencesRow(localizedString("Chart history"), component: self.selectView(
-                action: #selector(self.togglechartHistory),
-                items: LineChartHistory,
-                selected: "\(self.chartHistory)"
-            )),
+            self.chartDuration.row { [weak self] seconds in
+                self?.bandwidthHistory.setDuration(seconds)
+                self?.chart?.historyUpdated()
+            },
             PreferencesRow(localizedString("Main chart scaling"), component: self.selectView(
                 action: #selector(self.toggleChartScale),
                 items: Scale.allCases,
@@ -832,13 +829,6 @@ internal class Popup: PopupWrapper {
         self.chart?.setReverseOrder(self.reverseOrderState)
         Store.shared.set(key: "\(self.title)_reverseOrder", value: self.reverseOrderState)
         self.display()
-    }
-    @objc private func togglechartHistory(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.chartHistory = value
-        self.bandwidthHistory.resize(value)
-        Store.shared.set(key: "\(self.title)_chartHistory", value: value)
-        self.chart?.reinit(self.chartHistory)
     }
     @objc private func toggleChartScale(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String,

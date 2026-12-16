@@ -13,7 +13,7 @@ import Cocoa
 import Kit
 
 internal class Preview: PreviewWrapper {
-    private let chartHistory = LineChartData(capacity: 600)
+    private lazy var chartHistory = LineChartData(duration: self.chartDuration.seconds)
     private var latestLoad: CPU_Load?
     private var latestAverage: CPU_AverageLoad?
     private var latestFrequency: CPU_Frequency?
@@ -81,13 +81,20 @@ internal class Preview: PreviewWrapper {
         Store.shared.int(key: "\(self.module.stringValue)_processes", defaultValue: 8)
     }
     
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.module.stringValue)_previewChartHistory", defaultValue: 600)
+
     public init(_ module: ModuleType) {
         super.init(type: module)
     }
     
     public override func loadContent() {
         self.addArrangedSubview(PreferencesSection([self.totalView()]))
-        self.addArrangedSubview(PreferencesSection(title: localizedString("Usage history"), [self.historyView()]))
+        self.addArrangedSubview(PreferencesSection(title: localizedString("Usage history"), [
+            self.historyView(),
+            self.chartDuration.row { [weak self] seconds in
+                self?.loadLineChart?.setDuration(seconds)
+            }
+        ]))
         self.addArrangedSubview(PreferencesSection(title: localizedString("Load per core"), [self.coresView()]))
         
         let splitView = NSStackView()

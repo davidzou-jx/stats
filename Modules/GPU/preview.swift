@@ -15,10 +15,10 @@ import Kit
 internal class Preview: PreviewWrapper {
     private var latestProcesses: [TopProcess]?
     private var latestLoad: GPU_Info?
-    private let utilizationHistory = LineChartData(capacity: 600)
-    private let aneHistory = LineChartData(capacity: 600)
-    private let memoryHistory = LineChartData(capacity: 600)
-    private let fpsHistory = LineChartData(capacity: 600)
+    private lazy var utilizationHistory = LineChartData(duration: self.chartDuration.seconds)
+    private lazy var aneHistory = LineChartData(duration: self.chartDuration.seconds)
+    private lazy var memoryHistory = LineChartData(duration: self.chartDuration.seconds)
+    private lazy var fpsHistory = LineChartData(duration: self.chartDuration.seconds)
     
     private var initialized: Bool = false
     private var initializedProcesses: Bool = false
@@ -45,12 +45,22 @@ internal class Preview: PreviewWrapper {
         Store.shared.string(key: "\(self.module.stringValue)_gpu", defaultValue: "")
     }
     
+    private lazy var chartDuration = ChartHistoryDuration(key: "\(self.module.stringValue)_previewChartHistory", defaultValue: 600)
+
     public init(_ module: ModuleType) {
         super.init(type: module)
     }
     
     public override func loadContent() {
-        self.addArrangedSubview(PreferencesSection([self.quickView()]))
+        self.addArrangedSubview(PreferencesSection([
+            self.quickView(),
+            self.chartDuration.row { [weak self] seconds in
+                self?.utilizationLineChart?.setDuration(seconds)
+                self?.aneLineChart?.setDuration(seconds)
+                self?.memoryLineChart?.setDuration(seconds)
+                self?.fpsLineChart?.setDuration(seconds)
+            }
+        ]))
         
         let (historyView, historyChart) = self.historyView(self.utilizationHistory)
         self.utilizationLineChart = historyChart
