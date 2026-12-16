@@ -6,10 +6,97 @@ import Kit
 
 @main
 struct FanControlSafetyTests {
+    private static func testDefaultProfiles(at url: URL) throws {
+        var palmRest = Sensor(key: "Ts0P", name: "Palm Rest", value: 30, group: .system, type: .temperature, platforms: [])
+        // Mac17,9 also reports TS0P. Unknown sensors stay in the list but
+        // have invalid readings when "Show unknown sensors" is disabled.
+        let other = Sensor(key: "TS0P", name: "TS0P", value: 40, group: .unknown, type: .temperature, platforms: [])
+        let config = FanCurveController.defaultConfig(for: [palmRest, other])
+        let withoutPalmRest = FanCurveController.defaultConfig(for: [])
+        precondition(!withoutPalmRest.profiles.flatMap(\.temperatureRules).contains { $0.sensor == "Ts0P" },
+                     "Macs without a palm-rest sensor must not require one")
+        for (name, ceiling) in [("Quiet", 3500), ("Balanced", 7826), ("Performance", 7000)] {
+            try config.encoded()!.write(to: url)
+            let averages = HistoricalTemperatureAverages()
+            var time: TimeInterval = 100
+            var target = 0
+            let controller = FanCurveController(configURL: url, applyTargets: { targets, reply in
+                target = targets[0]!
+                reply(true)
+            }, restoreAutomatic: { preconditionFailure("Unexpected reset in \(name)") },
+            runningApps: { [] }, now: { time })
+            controller.setEnabled(true)
+            let fan = Fan(id: 0, key: "F0Ac", name: "Fan", minSpeed: 2000, maxSpeed: 8000, value: 2000, mode: .automatic)
+            let rules = controller.configuredTemperatureRules()
+            func sample(_ temperature: Double, seconds: Int) {
+                let sensors = ["Average CPU", "Tp04", "Hottest CPU"].map {
+                    Sensor(key: $0, name: $0, value: temperature, group: .CPU, type: .temperature, platforms: [])
+                } + [palmRest, other]
+                for _ in 0..<seconds {
+                    time += 1
+                    let history = averages.update(sensors: sensors, rules: rules, invalidTemperatures: [other.key], sampledAt: time)
+                    controller.update([fan] + sensors + history.sensors, invalidTemperatures: history.invalid.union([other.key]),
+                                      sampledAt: time, freshness: 5)
+                }
+            }
+
+            sample(45, seconds: 35)
+            // Switch from Balanced using the histories collected while the
+            // other profiles were inactive, just like the popup picker.
+            controller.selectProfile(name)
+            precondition(controller.activeProfileName == name)
+            let idle = target
+            palmRest.value = 34
+            sample(45, seconds: 3)
+            precondition(target == idle, "Brief palm-rest warmth should not cause a fan spike")
+            sample(45, seconds: 40)
+            precondition(target == (name == "Performance" ? 4500 : idle), "Only Performance should ventilate a warm palm rest")
+            palmRest.value = 38
+            sample(45, seconds: 40)
+            precondition(target == (name == "Performance" ? 4800 : idle), "Palm-rest ventilation should level off")
+            palmRest.value = 30
+            sample(45, seconds: 40)
+            precondition(target == idle, "Palm-rest ventilation must ease off as the surface cools")
+
+            sample(85, seconds: 3)
+            let burst = target
+            sample(45, seconds: 35)
+            precondition(target == idle, "\(name) must settle after a short build")
+            sample(85, seconds: 35)
+            precondition(target > idle && (burst - idle) * 3 <= target - idle,
+                         "\(name) must damp a brief spike while still ramping under sustained load")
+            sample(45, seconds: 35)
+            sample(95, seconds: 1)
+            precondition(target == ceiling, "\(name) must respond to very high heat immediately")
+            controller.setEnabled(false)
+        }
+    }
+
+    private static func testSensorKeyCase() {
+        let palm = Sensor(key: "Ts0P", name: "Palm Rest", value: 34, group: .system, type: .temperature, platforms: [])
+        let other = Sensor(key: "TS0P", name: "TS0P", value: 40, group: .unknown, type: .temperature, platforms: [])
+        let rules = [palm, other].map { FanCurveRule(sensor: $0.key, averageSeconds: 30, points: []) }
+        let averages = HistoricalTemperatureAverages()
+        let both = averages.update(sensors: [palm, other], rules: rules, invalidTemperatures: [], sampledAt: 100)
+        let keys = Dictionary(uniqueKeysWithValues: both.sensors.map { ($0.key, $0.value) })
+        precondition(FanCurveMath.temperature(for: rules[0], keys: keys, names: [:]) == 34)
+        precondition(FanCurveMath.temperature(for: rules[1], keys: keys, names: [:]) == 40)
+        let failed = averages.update(sensors: [other, palm], rules: rules, invalidTemperatures: [palm.key], sampledAt: 101)
+        precondition(failed.invalid == [rules[0].historicalSensorKey!], "A valid TS0P must not mask a failed palm rest")
+
+        let missing = averages.update(sensors: [other], rules: rules, invalidTemperatures: [], sampledAt: 102)
+        precondition(missing.invalid == [rules[0].historicalSensorKey!], "Missing palm rest must invalidate only its own history")
+        let recovered = averages.update(sensors: [other, palm], rules: rules, invalidTemperatures: [], sampledAt: 103)
+        precondition(recovered.sensors.first { $0.key == rules[0].historicalSensorKey }?.value == 34,
+                     "Palm-rest history must restart without samples from TS0P")
+    }
+
     static func main() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        try testDefaultProfiles(at: directory.appendingPathComponent("defaults.json"))
+        testSensorKeyCase()
         let url = directory.appendingPathComponent("fan-curve.json")
         let temperatureRules = [FanCurveRule(sensor: "cpu", points: [
             FanCurvePoint(temp: 50, speed: 2000), FanCurvePoint(temp: 90, speed: 6000)

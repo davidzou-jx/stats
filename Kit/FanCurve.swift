@@ -38,7 +38,7 @@ public struct FanCurveRule: Codable, Equatable {
     public var historicalSensorKey: String? {
         guard let seconds = self.averageSeconds else { return nil }
         if let sensor = self.sensor {
-            return "historical-average:\(seconds):key:\(sensor.lowercased())"
+            return "historical-average:\(seconds):key:\(sensor)"
         }
         if let name = self.sensorName {
             return "historical-average:\(seconds):name:\(name.lowercased())"
@@ -330,14 +330,25 @@ public enum FanCurveMath {
         return self.interpolatedSpeed(points.map { ($0.usage, $0.speed) }, value: usage, validRange: 0...100)
     }
 
-    /// Resolves the temperature for a rule against sensor lookups.
-    /// `keys` and `names` are expected to be lowercased by the caller.
+    /// SMC keys are case-sensitive. Older rules and lookup tables may
+    /// contain lowercased keys, which must have a unique match.
+    public static func sensorKey<Keys: Collection>(matching key: String, in keys: Keys) -> String? where Keys.Element == String {
+        if keys.contains(key) { return key }
+        let folded = key.lowercased()
+        let matches = keys.filter { $0.lowercased() == folded }
+        guard matches.count == 1, let match = matches.first else { return nil }
+        // Even if one disappears, Ts0P and TS0P are distinct hardware IDs.
+        if key.utf8.count == 4 && key != folded && match != folded { return nil }
+        return match
+    }
+
+    /// Preserve key case and lowercase display names in the caller.
     public static func temperature(for rule: FanCurveRule, keys: [String: Double], names: [String: Double]) -> Double? {
         if let key = rule.historicalSensorKey {
-            return keys[key.lowercased()]
+            return keys[key].flatMap { $0.isFinite ? $0 : nil }
         }
-        if let sensor = rule.sensor?.lowercased(), let value = keys[sensor] {
-            return value
+        if let sensor = rule.sensor, let key = self.sensorKey(matching: sensor, in: keys.keys), let value = keys[key] {
+            return value.isFinite ? value : nil
         }
         if let name = rule.sensorName?.lowercased(), let value = names[name] {
             return value

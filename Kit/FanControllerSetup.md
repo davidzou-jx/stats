@@ -36,6 +36,16 @@ For live acceptance, rollback, and conflict-removal steps, read `docs/SWITCHOVER
 
 ## Rolling temperature averages
 
+New configurations use a 15-second rolling average of Hottest CPU for Performance, 20 seconds for both Average CPU and Tp04 in Balanced, and 30 seconds for Average CPU in Quiet. Brief builds have less effect on fan speed. After startup or wake, each average uses the samples available so far.
+
+Each averaged CPU curve has a second rule for the same sensor using its live temperature. Above 85 °C the live rule raises the minimum target, reaching the curve's top speed at 95 °C (90 °C for Quiet). The higher target wins. Keep this live rule when tuning the averaging window.
+
+When Stats detects a Palm Rest sensor (`Ts0P`) during configuration creation, Performance also uses its 30-second average. The ventilation target rises from 3,200 RPM at 30 °C to 4,000 at 32 °C, 4,500 at 34 °C and 4,800 at 36 °C. Above 36 °C this rule stays at 4,800 RPM. CPU and app rules can still request more cooling.
+
+Use the exact capitalization of a `sensor` key. Some Macs report both `Ts0P` (Palm Rest) and `TS0P` (a different sensor). Stats keeps their readings and rolling averages separate even if one disappears. Legacy lowercase keys work only when the match is unambiguous. For compatibility with older builds, use `"sensorName": "Palm Rest"` in place of `"sensor": "Ts0P"`.
+
+Stats reads saved profiles on each sensor update. Changes to the built-in defaults only affect newly created files.
+
 Temperature rules in `~/Library/Application Support/Stats/fan-curve.json` can opt into an in-memory rolling average with `averageSeconds`:
 
 ```json

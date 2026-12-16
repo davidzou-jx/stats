@@ -147,10 +147,14 @@ public class FanCurveController {
 
         var keys: [String: Double] = [:]
         var names: [String: Double] = [:]
-        sensors.forEach { s in
-            guard s.type == .temperature, !self.invalidTemperatures.contains(s.key),
-                  s.value.isFinite, (10...120).contains(s.value) else { return }
-            keys[s.key.lowercased()] = s.value
+        for s in sensors where s.type == .temperature {
+            guard !self.invalidTemperatures.contains(s.key), s.value.isFinite, (10...120).contains(s.value) else {
+                // Keep the key reserved so a failed sensor can't fall back
+                // to a different sensor whose key differs only in case.
+                keys[s.key] = .nan
+                continue
+            }
+            keys[s.key] = s.value
             names[s.name.lowercased()] = s.value
         }
 
@@ -245,7 +249,7 @@ public class FanCurveController {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         if !fm.fileExists(atPath: self.configURL.path) {
-            self.write(Self.defaultConfig)
+            self.write(Self.defaultConfig(for: self.sensors))
         }
         NSWorkspace.shared.open(self.configURL)
     }
@@ -292,30 +296,67 @@ public class FanCurveController {
         self.activeProfileName = active
     }
 
-    private static let defaultConfig = FanCurveConfig(
+    internal static func defaultConfig(for sensors: [Sensor_p]) -> FanCurveConfig {
+        var config = Self.baseConfig
+        // Every configured sensor is required for custom control. Only add
+        // this comfort curve on Macs that report a palm-rest temperature.
+        if sensors.contains(where: { $0.key == "Ts0P" && $0.type == .temperature }),
+           let index = config.profiles.firstIndex(where: { $0.name == "Performance" }) {
+            config.profiles[index].temperatureRules.append(FanCurveRule(sensor: "Ts0P", averageSeconds: 30, points: [
+                FanCurvePoint(temp: 30, speed: 3200),
+                FanCurvePoint(temp: 32, speed: 4000),
+                FanCurvePoint(temp: 34, speed: 4500),
+                FanCurvePoint(temp: 36, speed: 4800)
+            ]))
+        }
+        return config
+    }
+
+    // Average ordinary load spikes, but let live readings raise the target
+    // immediately at the hot end. The higher of the two curves wins.
+    private static let baseConfig = FanCurveConfig(
         activeProfile: "Balanced",
         profiles: [
             FanCurveProfile(name: "Quiet", temperatureRules: [
-                FanCurveRule(sensorName: "Average CPU", points: [
+                FanCurveRule(sensorName: "Average CPU", averageSeconds: 30, points: [
                     FanCurvePoint(temp: 60, speed: 2317),
                     FanCurvePoint(temp: 85, speed: 3500)
+                ]),
+                FanCurveRule(sensorName: "Average CPU", points: [
+                    FanCurvePoint(temp: 85, speed: 2317),
+                    FanCurvePoint(temp: 90, speed: 3500)
                 ])
             ]),
             FanCurveProfile(name: "Balanced", temperatureRules: [
-                FanCurveRule(sensorName: "Average CPU", points: [
+                FanCurveRule(sensorName: "Average CPU", averageSeconds: 20, points: [
                     FanCurvePoint(temp: 55, speed: 2400),
                     FanCurvePoint(temp: 75, speed: 4500),
                     FanCurvePoint(temp: 95, speed: 7826)
                 ]),
-                FanCurveRule(sensor: "Tp04", points: [
+                FanCurveRule(sensor: "Tp04", averageSeconds: 20, points: [
                     FanCurvePoint(temp: 50, speed: 2400),
                     FanCurvePoint(temp: 90, speed: 7000)
+                ]),
+                FanCurveRule(sensorName: "Average CPU", points: [
+                    FanCurvePoint(temp: 85, speed: 2400),
+                    FanCurvePoint(temp: 90, speed: 4000),
+                    FanCurvePoint(temp: 95, speed: 7826)
+                ]),
+                FanCurveRule(sensor: "Tp04", points: [
+                    FanCurvePoint(temp: 85, speed: 2400),
+                    FanCurvePoint(temp: 90, speed: 4000),
+                    FanCurvePoint(temp: 95, speed: 7000)
                 ])
             ]),
             FanCurveProfile(name: "Performance", temperatureRules: [
-                FanCurveRule(sensorName: "Hottest CPU", points: [
+                FanCurveRule(sensorName: "Hottest CPU", averageSeconds: 15, points: [
                     FanCurvePoint(temp: 45, speed: 3500),
                     FanCurvePoint(temp: 70, speed: 7000)
+                ]),
+                FanCurveRule(sensorName: "Hottest CPU", points: [
+                    FanCurvePoint(temp: 85, speed: 3500),
+                    FanCurvePoint(temp: 90, speed: 4500),
+                    FanCurvePoint(temp: 95, speed: 7000)
                 ])
             ])
         ]

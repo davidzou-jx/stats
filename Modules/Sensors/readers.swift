@@ -23,7 +23,7 @@ internal struct HistoricalTemperatureRequest: Hashable {
         guard let seconds = rule.averageSeconds,
               (1...FanCurveRule.maximumAverageSeconds).contains(seconds),
               rule.historicalSensorKey != nil else { return nil }
-        self.sensor = rule.sensor?.lowercased()
+        self.sensor = rule.sensor
         self.sensorName = rule.sensor == nil ? rule.sensorName?.lowercased() : nil
         self.seconds = seconds
     }
@@ -38,8 +38,8 @@ internal struct HistoricalTemperatureRequest: Hashable {
     }
 
     func source(in sensors: [Sensor_p]) -> Sensor_p? {
-        if let key = self.sensor, let source = sensors.last(where: { $0.key.lowercased() == key }) {
-            return source
+        if let sensor = self.sensor, let key = FanCurveMath.sensorKey(matching: sensor, in: sensors.lazy.map(\.key)) {
+            return sensors.last(where: { $0.key == key })
         }
         if let name = self.sensorName, let source = sensors.last(where: { $0.name.lowercased() == name }) {
             return source

@@ -132,6 +132,22 @@ final class FanCurveTests: XCTestCase {
         XCTAssertEqual(FanCurveMath.temperature(for: rule, keys: [:], names: names), 80.0)
     }
 
+    func testDistinctSMCKeysCannotSubstituteForEachOther() {
+        let palm = FanCurveRule(sensor: "Ts0P", points: [])
+        let other = FanCurveRule(sensor: "TS0P", points: [])
+        let keys = ["Ts0P": 34.0, "TS0P": 40.0]
+        XCTAssertEqual(FanCurveMath.temperature(for: palm, keys: keys, names: [:]), 34)
+        XCTAssertEqual(FanCurveMath.temperature(for: other, keys: keys, names: [:]), 40)
+        XCTAssertNil(FanCurveMath.temperature(for: palm, keys: ["TS0P": 40], names: [:]))
+        XCTAssertNil(FanCurveMath.temperature(for: other, keys: ["Ts0P": 34], names: [:]))
+    }
+
+    func testLegacyLowercaseKeyRequiresAnUnambiguousMatch() {
+        let rule = FanCurveRule(sensor: "ts0p", points: [])
+        XCTAssertEqual(FanCurveMath.temperature(for: rule, keys: ["Ts0P": 34], names: [:]), 34)
+        XCTAssertNil(FanCurveMath.temperature(for: rule, keys: ["Ts0P": 34, "TS0P": 40], names: [:]))
+    }
+
     func testConfigParsing() throws {
         let json = """
         {
