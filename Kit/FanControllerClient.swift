@@ -20,11 +20,13 @@ private struct FanControllerParameters: Codable {
     var leaseID: String?
     var targets: [FanControllerTarget]?
     var fanIDs: [Int]?
+    var powerMode: EnergyMode?
 
-    init(leaseID: String? = nil, targets: [FanControllerTarget]? = nil, fanIDs: [Int]? = nil) {
+    init(leaseID: String? = nil, targets: [FanControllerTarget]? = nil, fanIDs: [Int]? = nil, powerMode: EnergyMode? = nil) {
         self.leaseID = leaseID
         self.targets = targets
         self.fanIDs = fanIDs
+        self.powerMode = powerMode
     }
 }
 
@@ -59,9 +61,30 @@ private struct FanControllerStatus: Codable {
     let fans: [FanControllerFan]
 }
 
+private struct FanControllerPowerSource: Codable {
+    let source: String
+    let mode: EnergyMode?
+    let supportedModes: [EnergyMode]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.source = try container.decode(String.self, forKey: .source)
+        // Ignore values a newer daemon may add instead of failing the whole response.
+        self.mode = try? container.decodeIfPresent(EnergyMode.self, forKey: .mode)
+        let modes = (try? container.decode([String].self, forKey: .supportedModes)) ?? []
+        self.supportedModes = modes.compactMap(EnergyMode.init(rawValue:))
+    }
+}
+
+private struct FanControllerPower: Codable {
+    let currentSource: String?
+    let sources: [FanControllerPowerSource]
+}
+
 private struct FanControllerResult: Codable {
     let status: FanControllerStatus?
     let lease: FanControllerLease?
+    let power: FanControllerPower?
 }
 
 private struct FanControllerResponseError: Codable {
@@ -78,12 +101,38 @@ private struct FanControllerResponse: Codable {
 
 private enum FanControllerClientError: Error, CustomStringConvertible {
     case message(String)
+    case unreachable(String)
+    case server(code: String, message: String)
 
     var description: String {
         switch self {
-        case .message(let value): return value
+        case .message(let value), .unreachable(let value): return value
+        case .server(let code, let message): return "\(code): \(message)"
         }
     }
+}
+
+/// macOS Energy Mode, set through fancontrold (Apple has no public API to change it).
+public enum EnergyMode: String, Codable, CaseIterable {
+    case low
+    case automatic
+    case high
+}
+
+/// Energy Mode for the source that is powering the Mac now.
+public struct EnergyModeState: Equatable {
+    public let onBattery: Bool
+    public let mode: EnergyMode?
+    public let supportedModes: [EnergyMode]
+}
+
+public enum EnergyModeAvailability: Equatable {
+    case available(EnergyModeState)
+    /// The daemon is missing or unreachable.
+    case controllerUnavailable
+    /// The installed daemon predates power mode support.
+    case controllerOutdated
+    case failed(String)
 }
 
 private final class FanControllerConnection {
@@ -119,12 +168,12 @@ private final class FanControllerConnection {
                     Darwin.connect(self.fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
                 }
             }
-            guard result == 0 else { throw Self.posixError("connect") }
+            guard result == 0 else { throw FanControllerClientError.unreachable(Self.posixError("connect").description) }
 
             var uid: uid_t = 0
             var gid: gid_t = 0
             guard getpeereid(self.fd, &uid, &gid) == 0, uid == 0 else {
-                throw FanControllerClientError.message("fan controller is not running as root")
+                throw FanControllerClientError.unreachable("fan controller is not running as root")
             }
         } catch {
             Darwin.close(self.fd)
@@ -146,7 +195,7 @@ private final class FanControllerConnection {
             throw FanControllerClientError.message("invalid fan controller response")
         }
         if let error = response.error {
-            throw FanControllerClientError.message("\(error.code): \(error.message)")
+            throw FanControllerClientError.server(code: error.code, message: error.message)
         }
         guard let result = response.result else {
             throw FanControllerClientError.message("fan controller response is missing its result")
@@ -193,6 +242,9 @@ public final class FanController {
     public static let shared = FanController()
 
     private let queue = DispatchQueue(label: "eu.exelban.Stats.fanController")
+    // Separate from the fan queue so a mode switch never waits behind fan writes,
+    // and on its own connection so it never touches the fan lease.
+    private let powerQueue = DispatchQueue(label: "eu.exelban.Stats.fanController.power")
     private var connection: FanControllerConnection?
     private var leaseID: String?
     private var renewalTimer: Timer?
@@ -298,6 +350,40 @@ public final class FanController {
                 DispatchQueue.main.async { completion(false) }
             }
         }
+    }
+
+    public func energyMode(completion: @escaping (EnergyModeAvailability) -> Void) {
+        self.powerRequest("powerStatus", params: nil, completion: completion)
+    }
+
+    public func setEnergyMode(_ mode: EnergyMode, completion: @escaping (EnergyModeAvailability) -> Void) {
+        self.powerRequest("setPowerMode", params: FanControllerParameters(powerMode: mode), completion: completion)
+    }
+
+    private func powerRequest(_ method: String, params: FanControllerParameters?, completion: @escaping (EnergyModeAvailability) -> Void) {
+        self.powerQueue.async {
+            let availability: EnergyModeAvailability
+            do {
+                let connection = try FanControllerConnection()
+                availability = Self.energyModeState(try connection.request(method, params: params).power)
+            } catch FanControllerClientError.server(let code, let message) {
+                availability = code == "unknown_method" ? .controllerOutdated : .failed(message)
+            } catch FanControllerClientError.unreachable {
+                availability = .controllerUnavailable
+            } catch {
+                availability = .failed(String(describing: error))
+            }
+            DispatchQueue.main.async { completion(availability) }
+        }
+    }
+
+    private static func energyModeState(_ power: FanControllerPower?) -> EnergyModeAvailability {
+        guard let power else { return .failed("fan controller did not return power modes") }
+        guard let current = power.currentSource, let source = power.sources.first(where: { $0.source == current }) else {
+            return .failed("the Mac is not on battery or AC power")
+        }
+        let supported = EnergyMode.allCases.filter(source.supportedModes.contains)
+        return .available(EnergyModeState(onBattery: current == "battery", mode: source.mode, supportedModes: supported))
     }
 
     public func isActive() -> Bool {

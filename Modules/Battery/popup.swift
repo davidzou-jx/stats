@@ -24,6 +24,8 @@ internal class Popup: PopupWrapper {
     private var sourceField: NSTextField? = nil
     private var timeLabelField: NSTextField? = nil
     private var timeField: NSTextField? = nil
+    private var energyModeView: EnergyModeView? = nil
+    private var lastBatteryPowered: Bool? = nil
     private var powerField: NSTextField? = nil
     private var currentField: NSTextField? = nil
     private var voltageField: NSTextField? = nil
@@ -73,6 +75,7 @@ internal class Popup: PopupWrapper {
         self.addSection(self.initDashboard())
         self.addSection(self.initChart())
         self.addSection(self.initDetails())
+        self.addSection(self.initEnergyMode())
         self.addSection(self.initBattery())
         self.addSection(self.initProcesses())
         
@@ -87,6 +90,8 @@ internal class Popup: PopupWrapper {
         self.sourceField = nil
         self.timeLabelField = nil
         self.timeField = nil
+        self.energyModeView = nil
+        self.lastBatteryPowered = nil
         self.powerField = nil
         self.currentField = nil
         self.voltageField = nil
@@ -110,6 +115,7 @@ internal class Popup: PopupWrapper {
         self.replay(self.processesCache, render: self.renderProcesses)
         self.replay(self.usageCache, render: self.renderUsage)
         self.chart?.display()
+        self.energyModeView?.refresh()
     }
     
     public override func disappear() {
@@ -182,6 +188,21 @@ internal class Popup: PopupWrapper {
         let time = popupRow(view, title: "\(localizedString("Time to discharge")):", value: localizedString("Unknown"))
         self.timeLabelField = time.0
         self.timeField = time.1
+        
+        return view
+    }
+    
+    private func initEnergyMode() -> NSView {
+        let view = NSStackView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: 0))
+        view.orientation = .vertical
+        view.spacing = 0
+        view.addArrangedSubview(SeparatorView(label: localizedString("Energy mode")))
+        
+        let energyMode = EnergyModeView(width: self.frame.width)
+        energyMode.sizeChanged = { [weak self] in self?.resizeToFitContent() }
+        view.addArrangedSubview(energyMode)
+        energyMode.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
+        self.energyModeView = energyMode
         
         return view
     }
@@ -338,6 +359,12 @@ internal class Popup: PopupWrapper {
         self.levelField?.toolTip = "\(value.currentCapacity) mAh"
         
         self.sourceField?.stringValue = localizedString(value.powerSource)
+        
+        // Energy Mode is stored per power source, so re-read it on plug and unplug.
+        if let last = self.lastBatteryPowered, last != value.isBatteryPowered {
+            self.energyModeView?.refresh()
+        }
+        self.lastBatteryPowered = value.isBatteryPowered
         
         if value.isBatteryPowered {
             self.timeLabelField?.stringValue = "\(localizedString("Time to discharge")):"
@@ -588,5 +615,219 @@ internal class BatteryView: NSView {
         let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
         image?.isTemplate = false
         return image
+    }
+}
+
+// MARK: - Energy mode
+
+/// Low Power / Automatic / High Power switch for the current power source.
+/// Apple has no public API to change the mode, so writes go through fancontrold.
+internal class EnergyModeView: NSStackView {
+    public var sizeChanged: () -> Void = {}
+    
+    private let modeSwitch = EnergyModeSwitch()
+    private let setupButton = NSButton()
+    private let messageField = NSTextField(wrappingLabelWithString: "")
+    private var current: EnergyModeState? = nil
+    private var generation: Int = 0
+    
+    public init(width: CGFloat) {
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 0))
+        
+        self.orientation = .vertical
+        self.alignment = .centerX
+        self.spacing = 0
+        self.edgeInsets = .init(top: 0, left: 0, bottom: 4, right: 0)
+        
+        self.modeSwitch.callback = { [weak self] mode in self?.select(mode) }
+        self.modeSwitch.setEnabled(false)
+        
+        self.setupButton.isBordered = false
+        self.setupButton.wantsLayer = true
+        self.setupButton.layer?.cornerRadius = Constants.Popup.radius
+        self.setupButton.target = self
+        self.setupButton.action = #selector(self.openSetupGuide)
+        self.setupButton.isHidden = true
+        
+        self.messageField.font = .systemFont(ofSize: 10)
+        self.messageField.textColor = .secondaryLabelColor
+        self.messageField.alignment = .center
+        self.messageField.isHidden = true
+        
+        self.addArrangedSubview(self.modeSwitch)
+        self.addArrangedSubview(self.setupButton)
+        self.addArrangedSubview(self.messageField)
+        
+        NSLayoutConstraint.activate([
+            self.modeSwitch.widthAnchor.constraint(equalTo: self.widthAnchor),
+            self.modeSwitch.heightAnchor.constraint(equalToConstant: 28),
+            self.setupButton.widthAnchor.constraint(equalTo: self.widthAnchor),
+            self.setupButton.heightAnchor.constraint(equalToConstant: 26),
+            self.messageField.widthAnchor.constraint(equalTo: self.widthAnchor, constant: -Constants.Popup.margins*2)
+        ])
+        
+        NotificationCenter.default.addObserver(self, selector: #selector(self.powerStateChanged), name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+    
+    override func updateLayer() {
+        self.setupButton.layer?.backgroundColor = (self.isDarkMode ? NSColor(red: 17/255, green: 17/255, blue: 17/255, alpha: 0.25) : NSColor(red: 225/255, green: 225/255, blue: 225/255, alpha: 1)).cgColor
+    }
+    
+    public func refresh() {
+        self.generation += 1
+        let generation = self.generation
+        FanController.shared.energyMode { [weak self] availability in
+            guard let self, self.generation == generation else { return }
+            self.render(availability, message: nil)
+        }
+    }
+    
+    @objc private func powerStateChanged() {
+        DispatchQueue.main.async { [weak self] in self?.refresh() }
+    }
+    
+    private func select(_ mode: EnergyMode) {
+        guard let current = self.current, current.mode != mode else { return }
+        self.generation += 1
+        let generation = self.generation
+        self.modeSwitch.update(selected: mode, supported: current.supportedModes)
+        self.modeSwitch.setEnabled(false)
+        FanController.shared.setEnergyMode(mode) { [weak self] availability in
+            guard let self, self.generation == generation else { return }
+            if case .failed(let message) = availability {
+                // Re-read the real state and keep the reason on screen.
+                FanController.shared.energyMode { [weak self] latest in
+                    guard let self, self.generation == generation else { return }
+                    self.render(latest, message: "\(localizedString("Could not change energy mode")): \(message)")
+                }
+                return
+            }
+            self.render(availability, message: nil)
+        }
+    }
+    
+    func render(_ availability: EnergyModeAvailability, message: String?) {
+        var note = message
+        switch availability {
+        case .available(let state):
+            self.current = state
+            self.modeSwitch.isHidden = false
+            self.setupButton.isHidden = true
+            self.modeSwitch.update(selected: state.mode, supported: state.supportedModes)
+            self.modeSwitch.setEnabled(true)
+            self.modeSwitch.toolTip = localizedString(state.onBattery ? "Applies while on battery" : "Applies while on power adapter")
+        case .controllerUnavailable, .controllerOutdated:
+            self.current = nil
+            self.modeSwitch.isHidden = true
+            self.setupButton.isHidden = false
+            let title = availability == .controllerOutdated ? "Update FanController to change energy mode" : "Set up FanController to change energy mode"
+            self.setupButton.attributedTitle = NSAttributedString(string: localizedString(title), attributes: [
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold)
+            ])
+        case .failed(let reason):
+            self.current = nil
+            self.modeSwitch.isHidden = false
+            self.setupButton.isHidden = true
+            self.modeSwitch.update(selected: nil, supported: EnergyMode.allCases)
+            self.modeSwitch.setEnabled(false)
+            note = note ?? reason
+        }
+        
+        let wasHidden = self.messageField.isHidden
+        self.messageField.stringValue = note ?? ""
+        self.messageField.isHidden = note == nil
+        if wasHidden != self.messageField.isHidden || note != nil {
+            self.sizeChanged()
+        }
+    }
+    
+    @objc private func openSetupGuide() {
+        FanController.shared.openSetupGuide()
+    }
+}
+
+private class EnergyModeSwitch: NSStackView {
+    public var callback: (EnergyMode) -> Void = { _ in }
+    
+    private var buttons: [EnergyMode: NSButton] = [:]
+    private var selected: EnergyMode? = nil
+    
+    private var selectedColor: CGColor {
+        (self.isDarkMode ? NSColor(red: 95/255, green: 95/255, blue: 95/255, alpha: 1) : .textBackgroundColor).cgColor
+    }
+    
+    init() {
+        super.init(frame: .zero)
+        
+        self.orientation = .horizontal
+        self.alignment = .centerY
+        self.distribution = .fillEqually
+        self.wantsLayer = true
+        self.layer?.cornerRadius = Constants.Popup.radius
+        self.spacing = 0
+        self.edgeInsets = .init(top: 2, left: 2, bottom: 2, right: 2)
+        
+        let titles: [EnergyMode: String] = [.low: "Low Power", .automatic: "Automatic", .high: "High Power"]
+        for mode in EnergyMode.allCases {
+            let button = NSButton(title: "", target: self, action: #selector(self.clicked))
+            button.setButtonType(.toggle)
+            button.isBordered = false
+            button.wantsLayer = true
+            button.layer?.cornerRadius = Constants.Popup.radius
+            button.layer?.backgroundColor = NSColor.clear.cgColor
+            button.attributedTitle = NSAttributedString(string: localizedString(titles[mode] ?? ""), attributes: [
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold)
+            ])
+            button.identifier = NSUserInterfaceItemIdentifier(mode.rawValue)
+            self.buttons[mode] = button
+            self.addArrangedSubview(button)
+            button.heightAnchor.constraint(equalTo: self.heightAnchor, constant: -4).isActive = true
+        }
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+    
+    override func updateLayer() {
+        self.layer?.backgroundColor = (self.isDarkMode ? NSColor(red: 17/255, green: 17/255, blue: 17/255, alpha: 0.25) : NSColor(red: 225/255, green: 225/255, blue: 225/255, alpha: 1)).cgColor
+        self.paint()
+    }
+    
+    public func update(selected: EnergyMode?, supported: [EnergyMode]) {
+        self.selected = selected
+        for (mode, button) in self.buttons {
+            button.isHidden = !supported.contains(mode)
+        }
+        self.paint()
+    }
+    
+    public func setEnabled(_ enabled: Bool) {
+        self.buttons.values.forEach { $0.isEnabled = enabled }
+        self.alphaValue = enabled ? 1 : 0.6
+    }
+    
+    private func paint() {
+        for (mode, button) in self.buttons {
+            button.state = mode == self.selected ? .on : .off
+            button.layer?.backgroundColor = mode == self.selected ? self.selectedColor : NSColor.clear.cgColor
+        }
+    }
+    
+    @objc private func clicked(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, let mode = EnergyMode(rawValue: raw) else { return }
+        // A toggle button flips itself; repaint from the model until the daemon confirms.
+        self.paint()
+        self.callback(mode)
     }
 }

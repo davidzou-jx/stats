@@ -34,6 +34,17 @@ The installer uses ad-hoc signatures by default, so an Apple Developer account i
 
 For live acceptance, rollback, and conflict-removal steps, read `docs/SWITCHOVER.md` in the FanController distribution.
 
+## Energy mode
+
+The battery popup's Energy mode switch (Low Power, Automatic, High Power) needs FanController 1.2.0 or later. Apple has no public API for changing the mode, so Stats asks `fancontrold` to run `pmset powermode` as root. The switch applies to the current power source. High Power appears only on Macs that support it.
+
+If the popup says to update FanController, run steps 2 and 4 again. The installer restores automatic fan control during the upgrade. Then confirm the new service:
+
+    fanctl status        # reports fancontrold 1.2.0
+    fanctl power         # shows the mode for battery and AC
+
+Energy mode needs no fan lease. Its failures never affect fan control.
+
 ## Rolling temperature averages
 
 New configurations use a 15-second rolling average of Hottest CPU for Performance, 20 seconds for both Average CPU and Tp04 in Balanced, and 30 seconds for Average CPU in Quiet. Brief builds have less effect on fan speed. After startup or wake, each average uses the samples available so far.
