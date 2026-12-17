@@ -136,7 +136,7 @@ public class Sensors: Module {
                     var value: Double = active.localValue/100
                     var unit: String = active.miniUnit
                     if let fan = active as? Fan, self.fanValueState == .percentage {
-                        value = Double(fan.percentage)/100
+                        value = Double(min(99, fan.percentage))/100
                         unit = "%"
                     }
                     if value > 999 {
@@ -153,7 +153,7 @@ public class Sensors: Module {
                         var value = s.formattedMiniValue
                         if let f = s as? Fan {
                             if self.fanValueState == .percentage {
-                                value = "\(f.percentage)%"
+                                value = "\(min(99, f.percentage))%"
                             }
                         }
                         list.append(Stack_t(key: s.key, value: value))

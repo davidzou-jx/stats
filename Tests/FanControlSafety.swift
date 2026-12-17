@@ -91,12 +91,24 @@ struct FanControlSafetyTests {
                      "Palm-rest history must restart without samples from TS0P")
     }
 
+    // Menu bar values: watts round to whole numbers; other electrical
+    // readings keep their tenth below 10.
+    private static func testMenuBarValues() {
+        for (value, text) in [(3.24, "3W"), (9.5, "10W"), (9.96, "10W"), (46.4, "46W"), (0.2, "0W")] {
+            let power = Sensor(key: "PSTR", name: "Power", value: value, group: .system, type: .power, platforms: [])
+            precondition(power.formattedMiniValue == text, "\(value)W must show as \(text), got \(power.formattedMiniValue)")
+        }
+        let voltage = Sensor(key: "VD0R", name: "Voltage", value: 3.24, group: .system, type: .voltage, platforms: [])
+        precondition(voltage.formattedMiniValue == "3.2V", "Voltage must keep its tenth, got \(voltage.formattedMiniValue)")
+    }
+
     static func main() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         try testDefaultProfiles(at: directory.appendingPathComponent("defaults.json"))
         testSensorKeyCase()
+        testMenuBarValues()
         let url = directory.appendingPathComponent("fan-curve.json")
         let temperatureRules = [FanCurveRule(sensor: "cpu", points: [
             FanCurvePoint(temp: 50, speed: 2000), FanCurvePoint(temp: 90, speed: 6000)

@@ -248,7 +248,9 @@ public struct Sensor: Sensor_p, Codable {
         switch self.type {
         case .temperature:
             return temperature(self.value).replacingOccurrences(of: "C", with: "").replacingOccurrences(of: "F", with: "")
-        case .voltage, .power, .energy, .current:
+        case .power:
+            return "\(Int(self.value.rounded()))\(self.unit)"
+        case .voltage, .energy, .current:
             let val = self.value >= 9.95 ? "\(Int(round(self.value)))" : String(format: "%.1f", self.value)
             return "\(val)\(self.unit)"
         case .fan:
