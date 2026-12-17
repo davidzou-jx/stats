@@ -28,6 +28,28 @@ public struct Stack_t: KeyValue_p {
     }
 }
 
+// Fixed two-row column text widths for one exact list of values, in order,
+// so the block keeps one width with each column as narrow as its values allow.
+// Any other list, order or font falls back to the default sizing.
+public struct StackColumnProfile: Equatable {
+    public let keys: [String]
+    public let textWidths: [CGFloat]
+
+    public init(keys: [String], textWidths: [CGFloat]) {
+        self.keys = keys
+        self.textWidths = textWidths
+    }
+
+    // The Sensors menu bar set: system power over fan speed, then two
+    // temperatures. Each width fits the widest two-digit value in the 9pt
+    // proportional font: 46W (20.5pt; 44% is 20.1pt) and 48° (16.2pt).
+    // Larger values still widen the column.
+    public static let sensors = StackColumnProfile(
+        keys: ["Average System Total", "Fastest fan", "Ts0P", "Average CPU"],
+        textWidths: [21, 17]
+    )
+}
+
 public class StackWidget: WidgetWrapper {
     private var modeState: StackMode = .auto
     private var fixedSizeState: Bool = false
@@ -35,6 +57,7 @@ public class StackWidget: WidgetWrapper {
     private var alignmentState: String = "left"
     
     private var values: [Stack_t] = []
+    private var columnProfile: StackColumnProfile? = nil
     private let fitToContent: Bool
     private var stickyWidths: [String: CGFloat] = [:]
     private let textCache = WidgetTextCache(limit: 256)
@@ -102,9 +125,13 @@ public class StackWidget: WidgetWrapper {
         
         var values: [Stack_t] = []
         var mode: StackMode = .auto
+        var profile: StackColumnProfile? = nil
+        var defaultSizing = true
         self.queue.sync {
             values = self.values
             mode = self.modeState
+            profile = self.columnProfile
+            defaultSizing = !self.monospacedFontState && !self.fixedSizeState
         }
         
         guard !values.isEmpty else {
@@ -112,14 +139,22 @@ public class StackWidget: WidgetWrapper {
             return
         }
         
-        var totalWidth: CGFloat = Constants.Widget.spacing  // opening space
-        var x: CGFloat = Constants.Widget.spacing
+        var profileWidths: [CGFloat]? = nil
+        if let profile, mode != .oneRow, defaultSizing, !self.fitToContent,
+           values.map({ $0.key }) == profile.keys {
+            profileWidths = profile.textWidths
+        }
+        var column = 0
+        
+        let metrics = WidgetMetrics.current.stack
+        var totalWidth: CGFloat = metrics.leading  // opening space
+        var x: CGFloat = metrics.leading
         
         var i = 0
         while i < values.count {
             if i != 0 {
-                x += Constants.Widget.spacing
-                totalWidth += Constants.Widget.spacing
+                x += metrics.columnGap
+                totalWidth += metrics.columnGap
             }
             switch mode {
             case .auto, .twoRows:
@@ -130,7 +165,9 @@ public class StackWidget: WidgetWrapper {
                 if mode == .auto && secondElement == nil {
                     width += self.drawOneRow(x, firstElement)
                 } else {
-                    width += self.drawTwoRows(x, firstElement, secondElement)
+                    let fixed = profileWidths.flatMap { $0.indices.contains(column) ? $0[column] : nil }
+                    width += self.drawTwoRows(x, firstElement, secondElement, textWidth: fixed)
+                    column += 1
                 }
                 
                 x += width
@@ -147,7 +184,7 @@ public class StackWidget: WidgetWrapper {
             
             i += 1
         }
-        totalWidth += Constants.Widget.spacing // closing space
+        totalWidth += metrics.trailing // closing space
         
         self.setWidth(totalWidth)
     }
@@ -186,7 +223,9 @@ public class StackWidget: WidgetWrapper {
         return width
     }
     
-    private func drawTwoRows(_ x: CGFloat, _ topElement: Stack_t, _ bottomElement: Stack_t?) -> CGFloat {
+    // A fixed `textWidth` replaces the minimum column width and keeps its own
+    // peak, so it never inherits a wider column from the default sizing.
+    private func drawTwoRows(_ x: CGFloat, _ topElement: Stack_t, _ bottomElement: Stack_t?, textWidth fixed: CGFloat? = nil) -> CGFloat {
         let rowHeight: CGFloat = self.frame.height / 2
         var monospacedFontState: Bool = false
         var fixedSizeState: Bool = false
@@ -218,8 +257,14 @@ public class StackWidget: WidgetWrapper {
         if !fixedSizeState {
             let firstRowWidth = top.width
             let secondRowWidth = bottom?.width ?? 0
-            let key = "two|\(topElement.key)|\(bottomElement?.key ?? "")"
-            width = self.columnWidth(max(firstRowWidth, secondRowWidth), key: key, minimumTextWidth: 18)
+            let key = "\(fixed == nil ? "two" : "fixed")|\(topElement.key)|\(bottomElement?.key ?? "")"
+            let metrics = WidgetMetrics.current.stack
+            width = self.columnWidth(
+                max(firstRowWidth, secondRowWidth),
+                key: key,
+                minimumTextWidth: fixed ?? metrics.minimumColumnWidth,
+                padding: metrics.columnPadding
+            )
         }
         
         top.string.draw(with: CGRect(x: x, y: rowHeight+1, width: width, height: rowHeight))
@@ -230,12 +275,21 @@ public class StackWidget: WidgetWrapper {
         return width
     }
     
-    private func columnWidth(_ textWidth: CGFloat, key: String, minimumTextWidth: CGFloat = 0) -> CGFloat {
-        if self.fitToContent { return textWidth.rounded(.up) + 1 }
-        let width = max(minimumTextWidth, textWidth).rounded(.up) + 1
+    private func columnWidth(_ textWidth: CGFloat, key: String, minimumTextWidth: CGFloat = 0, padding: CGFloat = 1) -> CGFloat {
+        if self.fitToContent { return textWidth.rounded(.up) + padding }
+        let width = max(minimumTextWidth, textWidth).rounded(.up) + padding
         let peakWidth = max(width, self.stickyWidths[key] ?? 0)
         self.stickyWidths[key] = peakWidth
         return peakWidth
+    }
+    
+    public func setColumnProfile(_ profile: StackColumnProfile?) {
+        self.queue.sync {
+            self.columnProfile = profile
+        }
+        DispatchQueue.main.async(execute: {
+            self.needsDisplay = true
+        })
     }
     
     public func setValues(_ values: [Stack_t]) {

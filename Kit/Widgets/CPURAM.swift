@@ -44,7 +44,6 @@ public class CPURAMWidget: WidgetWrapper {
     private var ramValue: Double? = nil
 
     private let textCache = WidgetTextCache(limit: 64)
-    private let labelGap: CGFloat = 3
 
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light)
     private static var attributes: [NSAttributedString.Key: Any] {
@@ -88,13 +87,14 @@ public class CPURAMWidget: WidgetWrapper {
 
     // Every value is clamped to two digits, so the width only depends on the settings.
     private func layout(_ label: CPURAMLabel, _ percentageSign: Bool) -> (labelWidth: CGFloat, valueX: CGFloat, valueWidth: CGFloat, width: CGFloat) {
+        let metrics = WidgetMetrics.current.cpuRam
         var labelWidth: CGFloat = 0
         if let rows = label.rows {
             labelWidth = max(self.text(rows.top).width, self.text(rows.bottom).width).rounded(.up)
         }
-        let valueX = labelWidth > 0 ? labelWidth + self.labelGap : 0
+        let valueX = metrics.leading + (labelWidth > 0 ? labelWidth + metrics.labelGap : 0)
         let valueWidth = self.text(percentageSign ? "99%" : "99").width.rounded(.up)
-        return (labelWidth, valueX, valueWidth, valueX + valueWidth + 1)
+        return (labelWidth, valueX, valueWidth, valueX + valueWidth + metrics.trailing)
     }
 
     private func text(_ value: String) -> WidgetTextCache.Entry {
@@ -114,6 +114,7 @@ public class CPURAMWidget: WidgetWrapper {
             (self.labelState, self.percentageSignState, self.cpuValue, self.ramValue)
         }
         let layout = self.layout(label, percentageSign)
+        let metrics = WidgetMetrics.current.cpuRam
         let rowHeight: CGFloat = self.frame.height / 2
         let rows: [(label: String?, value: Double?, y: CGFloat)] = [
             (label.rows?.top, cpu, rowHeight + 1),
@@ -122,10 +123,12 @@ public class CPURAMWidget: WidgetWrapper {
 
         for row in rows {
             if let title = row.label {
-                self.text(title).string.draw(with: CGRect(x: 0, y: row.y, width: layout.labelWidth, height: rowHeight))
+                let text = self.text(title)
+                let x = metrics.leading + WidgetMetrics.offset(text.width, in: layout.labelWidth, alignment: metrics.labelAlignment)
+                text.string.draw(with: CGRect(x: x, y: row.y, width: text.width.rounded(.up), height: rowHeight))
             }
             let value = self.text(CPURAMWidget.format(row.value, percentageSign: percentageSign))
-            let x = layout.valueX + layout.valueWidth - value.width.rounded(.up)
+            let x = layout.valueX + WidgetMetrics.offset(value.width, in: layout.valueWidth, alignment: metrics.valueAlignment)
             value.string.draw(with: CGRect(x: x, y: row.y, width: value.width.rounded(.up), height: rowHeight))
         }
 

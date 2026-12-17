@@ -23,6 +23,7 @@ struct WidgetLayoutTests {
         try self.testSpeedWithoutIcons()
         try self.testShortSpeedMinimumWidth()
         try self.testSpeedArrowGap()
+        try self.testSpeedArrowHeight()
         try self.testSpeedUnitColumn()
         try self.testSpeedDigitWidths()
         try self.testCombinedGroups()
@@ -31,7 +32,8 @@ struct WidgetLayoutTests {
         try self.testGroupedSummaries()
         try self.testAlternateGroupClicks()
         try self.testCPURAMWidget()
-        print("Widget layout regressions passed (exact widths, resize timing, coalescing, stable hierarchy, visibility, ordering, compact speeds, arrow gap, unit column, separators, empty groups, summary migration/routing, alternate group clicks and the CPU/RAM widget).")
+        try self.testStackColumnProfile()
+        print("Widget layout regressions passed (exact widths, resize timing, coalescing, stable hierarchy, visibility, ordering, compact speeds, arrow gap and height, unit column, separators, empty groups, summary migration/routing, alternate group clicks, the CPU/RAM widget and fixed sensor columns).")
     }
 
     private static func expect(_ condition: Bool, _ message: String) throws {
@@ -240,6 +242,45 @@ struct WidgetLayoutTests {
         }
         let gap = CGFloat(textStart - arrowEnd) / 4
         try self.expect(gap >= 0.75 && gap <= 2, "Two-row speed values need a small gap after the arrows, got \(gap)pt")
+    }
+
+    private static func testSpeedArrowHeight() throws {
+        // Each arrow spans its row's digits, within half a point at either end.
+        let title = "Layout speed arrow height"
+        Store.shared.set(key: "\(title)_speed_mode", value: "twoRows")
+        Store.shared.set(key: "\(title)_speed_shortUnits", value: true)
+        for order in ["oi", "io"] {
+            Store.shared.set(key: "\(title)_speed_displayValue", value: order)
+            let speed = SpeedWidget(title: title, config: ["Icon": "arrows"])
+            speed.setValue(input: 9_900_000, output: 5_500) // 9.9M and 5.5K: no descenders
+            self.draw(speed)
+            self.drainUpdates()
+            let scale: CGFloat = 4
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(speed.bounds.width * scale),
+                                       pixelsHigh: Int(speed.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                                       hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep.size = speed.bounds.size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            speed.displayIgnoringOpacity(speed.bounds, in: NSGraphicsContext.current!)
+            NSGraphicsContext.restoreGraphicsState()
+            let inked = { (x: Int, y: Int) in (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
+            let arrowColumns = 0..<Int(WidgetMetrics.current.speed.textX * scale)
+            let textColumns = arrowColumns.upperBound..<rep.pixelsWide
+            let half = rep.pixelsHigh / 2
+            for rows in [0..<half, half..<rep.pixelsHigh] {
+                let extent = { (columns: Range<Int>) -> ClosedRange<Int>? in
+                    let ys = rows.filter { y in columns.contains { inked($0, y) } }
+                    guard let first = ys.first, let last = ys.last else { return nil }
+                    return first...last
+                }
+                guard let arrow = extent(arrowColumns), let text = extent(textColumns) else {
+                    throw LayoutFailure(description: "Each speed row must draw an arrow and a value (\(order))")
+                }
+                try self.expect(abs(arrow.lowerBound - text.lowerBound) <= 2 && abs(arrow.upperBound - text.upperBound) <= 2,
+                                "Arrows must span their row's digits (\(order)): arrow rows \(arrow), digit rows \(text) at 4x")
+            }
+        }
     }
 
     private static func testSpeedUnitColumn() throws {
@@ -495,4 +536,54 @@ struct WidgetLayoutTests {
                         "A disabled RAM module must drop out of the popup routing")
     }
 
+    private static func testStackColumnProfile() throws {
+        // The fixed widths fit every two-digit value of their columns, and
+        // waste less than a point over the widest one.
+        let font = NSFont.systemFont(ofSize: 9, weight: .light)
+        let textWidth = { (text: String) in NSAttributedString(string: text, attributes: [.font: font]).size().width }
+        let profile = StackColumnProfile.sensors
+        for (column, units) in [["W", "%"], ["°"]].enumerated() {
+            let widest = units.flatMap { unit in (0...99).map { textWidth("\($0)\(unit)") } }.max() ?? 0
+            try self.expect(widest <= profile.textWidths[column] && profile.textWidths[column] - widest < 1,
+                            "Column \(column) must fit its widest two-digit value (\(widest)pt) with less than a point spare")
+        }
+
+        var count = 0
+        func widths(keys: [String], _ samples: [[String]], profile: StackColumnProfile? = .sensors, monospaced: Bool = false) -> [CGFloat] {
+            count += 1
+            let title = "Layout stack profile \(count)"
+            Store.shared.set(key: "\(title)_sensors_mode", value: "twoRows")
+            Store.shared.set(key: "\(title)_sensors_monospacedFont", value: monospaced)
+            let widget = StackWidget(title: title, config: nil)
+            widget.setColumnProfile(profile)
+            return samples.map { values in
+                widget.setValues(zip(keys, values).enumerated().map { i, pair in
+                    var item = Stack_t(key: pair.0, value: pair.1)
+                    item.index = i
+                    return item
+                })
+                self.drainUpdates()
+                self.draw(widget)
+                self.drainUpdates()
+                return widget.frame.width
+            }
+        }
+
+        let keys = profile.keys
+        let samples = [["3W", "0%", "26°", "33°"], ["46W", "44%", "48°", "48°"], ["10W", "31%", "28°", "40°"], ["9W", "99%", "71°", "98°"]]
+        let metrics = WidgetMetrics.current.stack
+        let expected = metrics.leading + metrics.trailing + metrics.columnGap
+            + profile.textWidths.map { $0.rounded(.up) + metrics.columnPadding }.reduce(0, +)
+        let fixed = widths(keys: keys, samples)
+        try self.expect(fixed.allSatisfy { $0 == expected }, "The exact sensor set must keep its fixed width \(expected): \(fixed)")
+        try self.expect(widths(keys: keys, [["100W", "44%", "48°", "48°"]])[0] > expected, "Larger values must still widen a fixed column")
+
+        let swapped = [keys[1], keys[0], keys[2], keys[3]]
+        try self.expect(widths(keys: swapped, samples) == widths(keys: swapped, samples, profile: nil),
+                        "Another order must use the default sizing")
+        try self.expect(widths(keys: Array(keys.prefix(3)), samples) == widths(keys: Array(keys.prefix(3)), samples, profile: nil),
+                        "Another combination must use the default sizing")
+        try self.expect(widths(keys: keys, samples, monospaced: true) == widths(keys: keys, samples, profile: nil, monospaced: true),
+                        "The monospaced font must use the default sizing")
+    }
 }

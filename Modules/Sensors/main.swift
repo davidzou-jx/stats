@@ -42,6 +42,8 @@ public class Sensors: Module {
         )
         guard self.available else { return }
         
+        self.menuBar.widgets.forEach { ($0.item as? StackWidget)?.setColumnProfile(.sensors) }
+        
         self.sensorsReader = SensorsReader { [weak self] value in
             self?.usageCallback(value)
         }

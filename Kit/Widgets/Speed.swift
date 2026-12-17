@@ -356,33 +356,36 @@ public class SpeedWidget: WidgetWrapper {
         return (number, unit)
     }
 
-    // Right-aligned numbers end where the unit column starts, so the units'
-    // left edges line up. Other alignments draw the number and unit together.
+    // Right-aligned numbers end `gap` before the unit column starts, so the
+    // units' left edges line up. Other alignments place number, gap and unit
+    // together.
     private func drawSpeedText(
         _ text: (number: String, unit: String),
         in rect: CGRect,
         columns: (number: CGFloat, unit: CGFloat),
+        gap: CGFloat = 0,
         font: NSFont,
         color: NSColor
     ) {
-        let style = NSMutableParagraphStyle()
-        style.alignment = self.valueAlignment == .right ? .left : self.valueAlignment
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: color,
-            .paragraphStyle: style,
+            .paragraphStyle: NSMutableParagraphStyle(),
         ]
-        guard self.valueAlignment == .right else {
-            NSAttributedString(string: text.number + text.unit, attributes: attributes).draw(with: rect)
-            return
-        }
-        let unitX = rect.maxX - columns.unit
         let numberWidth = text.number.widthOfString(usingFont: font)
+        let unitWidth = text.unit.widthOfString(usingFont: font)
+        let gap = text.unit.isEmpty ? 0 : gap
+        let unitX: CGFloat
+        switch self.valueAlignment {
+        case .right: unitX = rect.maxX - columns.unit
+        case .center: unitX = rect.midX - (numberWidth + gap + unitWidth) / 2 + numberWidth + gap
+        default: unitX = rect.minX + numberWidth + gap
+        }
         NSAttributedString(string: text.number, attributes: attributes).draw(
-            with: CGRect(x: unitX - numberWidth, y: rect.minY, width: numberWidth + 1, height: rect.height)
+            with: CGRect(x: unitX - gap - numberWidth, y: rect.minY, width: numberWidth + 1, height: rect.height)
         )
         NSAttributedString(string: text.unit, attributes: attributes).draw(
-            with: CGRect(x: unitX, y: rect.minY, width: columns.unit + 1, height: rect.height)
+            with: CGRect(x: unitX, y: rect.minY, width: unitWidth + 1, height: rect.height)
         )
     }
 
@@ -499,6 +502,7 @@ public class SpeedWidget: WidgetWrapper {
     // MARK: - two rows
 
     private func drawTwoRows() -> CGFloat {
+        let metrics = WidgetMetrics.current.speed
         let iconLeft = self.icon != "none" && self.iconAlignmentState != "right"
         var width: CGFloat = self.icon == "none" ? 0 : 8
 
@@ -508,10 +512,11 @@ public class SpeedWidget: WidgetWrapper {
             let input = self.speedText(self.inputValue)
             let output = self.speedText(self.outputValue)
             let columns = self.valueColumns(font, [input, output])
-            let block = columns.number + columns.unit
+            let gap = columns.unit > 0 ? metrics.unitGap : 0
+            let block = columns.number + gap + columns.unit
             // A left icon fills its 8pt slot (arrowheads reach about 7.5pt), so
             // the widest value starts just past it.
-            let x: CGFloat = Constants.Widget.margin.x + (iconLeft ? 9 : 0)
+            let x: CGFloat = metrics.leading + (iconLeft ? metrics.textX : 0)
             let inputY: CGFloat =
                 self.displayValueState == "io" ? rowHeight + 1 : 1
             let outputY: CGFloat =
@@ -521,6 +526,7 @@ public class SpeedWidget: WidgetWrapper {
                 input,
                 in: CGRect(x: x, y: inputY, width: block, height: rowHeight),
                 columns: columns,
+                gap: gap,
                 font: font,
                 color: self.inputColor(self.valueColorState)
             )
@@ -528,18 +534,16 @@ public class SpeedWidget: WidgetWrapper {
                 output,
                 in: CGRect(x: x, y: outputY, width: block, height: rowHeight),
                 columns: columns,
+                gap: gap,
                 font: font,
                 color: self.outputColor(self.valueColorState)
             )
 
-            if iconLeft {
-                width = (x + block).rounded(.up)
-            } else {
-                width = block.rounded(.up)
-                if self.icon != "none" {
-                    width += CGFloat(self.iconTextSpacing) + 8
-                }
+            width = (x + block).rounded(.up)
+            if self.icon != "none" && !iconLeft {
+                width += CGFloat(self.iconTextSpacing) + 8
             }
+            width += metrics.trailing
         }
 
         switch self.icon {
@@ -559,10 +563,11 @@ public class SpeedWidget: WidgetWrapper {
         let rowHeight: CGFloat = self.frame.height / 2
         let size: CGFloat = 6
         let y: CGFloat = (rowHeight - size) / 2
+        let metrics = WidgetMetrics.current.speed
         let x: CGFloat =
             self.iconAlignmentState == "left"
-            ? Constants.Widget.margin.x
-            : Constants.Widget.margin.x + (width - 6)
+            ? metrics.leading
+            : width - metrics.trailing - 6
         let inputY: CGFloat = self.displayValueState == "io" ? 10.5 : y - 0.2
         let outputdY: CGFloat = self.displayValueState == "io" ? y - 0.2 : 10.5
 
@@ -581,57 +586,40 @@ public class SpeedWidget: WidgetWrapper {
         outputCircle.fill()
     }
 
+    // Each arrow spans its row's digits, from the baseline to the cap height.
+    // Round ends and joins keep the tip and tail inside that span.
     private func drawArrows(_ width: CGFloat) {
-        let arrowAngle = CGFloat(Double.pi / 6)
-        let half = self.frame.size.height / 2
-        let scaleFactor = NSScreen.main?.backingScaleFactor ?? 1
+        let metrics = WidgetMetrics.current.speed
+        let rowHeight: CGFloat = self.frame.height / 2
+        let scale = self.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let capHeight = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .light).capHeight
+        let height = (capHeight * scale).rounded() / scale
         let lineWidth: CGFloat = 1
-        let arrowSize: CGFloat = 3 + (scaleFactor / 2)
-        var x = ceil(Constants.Widget.margin.x + arrowSize + (lineWidth / 2))
-        if self.iconAlignmentState == "right" {
-            x += (width - 8)
+        let inset = lineWidth / 2
+        let headWidth: CGFloat = 2
+        let headLength: CGFloat = 2.5
+        let slot = self.iconAlignmentState == "right" ? width - metrics.trailing - 8 : metrics.leading
+        let x = slot + metrics.arrowX
+        let inputOnTop = self.displayValueState == "io"
+
+        let arrow = { (up: Bool, baseline: CGFloat, color: NSColor) in
+            let tip = up ? baseline + height - inset : baseline + inset
+            let tail = up ? baseline + inset : baseline + height - inset
+            let back = up ? tip - headLength : tip + headLength
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: x, y: tail))
+            path.line(to: CGPoint(x: x, y: tip))
+            path.move(to: CGPoint(x: x - headWidth, y: back))
+            path.line(to: CGPoint(x: x, y: tip))
+            path.line(to: CGPoint(x: x + headWidth, y: back))
+            path.lineWidth = lineWidth
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            color.set()
+            path.stroke()
         }
-
-        let inputYStart: CGFloat =
-            self.displayValueState == "io"
-            ? self.frame.size.height : half - Constants.Widget.spacing / 2
-        let inputYEnd: CGFloat =
-            self.displayValueState == "io"
-            ? (half + Constants.Widget.spacing / 2) + 1 : 1
-
-        let outputYStart: CGFloat =
-            self.displayValueState == "io"
-            ? 0 : half + Constants.Widget.spacing / 2
-        let uploadYEnd: CGFloat =
-            self.displayValueState == "io"
-            ? (half - Constants.Widget.spacing / 2) - 1
-            : self.frame.size.height - 1
-
-        let inputArrow = NSBezierPath()
-        inputArrow.addArrow(
-            start: CGPoint(x: x, y: inputYStart - 1),
-            end: CGPoint(x: x, y: inputYEnd),
-            pointerLineLength: arrowSize,
-            arrowAngle: arrowAngle
-        )
-
-        self.inputColor(self.iconColorState).set()
-        inputArrow.lineWidth = lineWidth
-        inputArrow.stroke()
-        inputArrow.close()
-
-        let outputArrow = NSBezierPath()
-        outputArrow.addArrow(
-            start: CGPoint(x: x, y: outputYStart + 1),
-            end: CGPoint(x: x, y: uploadYEnd),
-            pointerLineLength: arrowSize,
-            arrowAngle: arrowAngle
-        )
-
-        self.outputColor(self.iconColorState).set()
-        outputArrow.lineWidth = lineWidth
-        outputArrow.stroke()
-        outputArrow.close()
+        arrow(false, inputOnTop ? rowHeight + 1 : 1, self.inputColor(self.iconColorState))
+        arrow(true, inputOnTop ? 1 : rowHeight + 1, self.outputColor(self.iconColorState))
     }
 
     private func drawChars(_ width: CGFloat) {
@@ -639,10 +627,11 @@ public class SpeedWidget: WidgetWrapper {
         let inputY: CGFloat = self.displayValueState == "io" ? rowHeight + 1 : 1
         let outputY: CGFloat =
             self.displayValueState == "io" ? 1 : rowHeight + 1
+        let metrics = WidgetMetrics.current.speed
         let x: CGFloat =
             self.iconAlignmentState == "left"
-            ? Constants.Widget.margin.x
-            : Constants.Widget.margin.x + (width - 6)
+            ? metrics.leading
+            : width - metrics.trailing - 6
 
         let inputAttributes = [
             NSAttributedString.Key.font: NSFont.systemFont(

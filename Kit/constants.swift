@@ -43,6 +43,68 @@ public struct Widget_c_s {
     public let spacing: CGFloat = 0
 }
 
+// Horizontal layout of the two-row menu bar widgets (CPU/RAM, network speed
+// and stack). Tests/WidgetTuner changes `current` live and exports it as JSON
+// to hardcode as these defaults; the app itself never changes it. Values from
+// the 2026-12-17 tuning, apart from the stack's minimum column width.
+public struct WidgetMetrics: Codable, Equatable {
+    public struct CPURAM: Codable, Equatable {
+        /// Space before the labels, or before the values when labels are off.
+        public var leading: CGFloat = 0
+        /// Between the label column and the value column.
+        public var labelGap: CGFloat = 1
+        /// Space after the value column.
+        public var trailing: CGFloat = 1
+        /// "left", "center" or "right" within the label column.
+        public var labelAlignment: String = "center"
+        /// "left", "center" or "right" within the two-digit value column.
+        public var valueAlignment: String = "right"
+    }
+
+    public struct Speed: Codable, Equatable {
+        /// Space before the icon, or before the values when the icon is on the right or off.
+        public var leading: CGFloat = 0
+        /// Centre of a two-row arrow's shaft, from the start of the icon slot.
+        public var arrowX: CGFloat = 3
+        /// Where values start after a left icon, from the leading edge.
+        public var textX: CGFloat = 7
+        /// Between a number and its unit.
+        public var unitGap: CGFloat = 0
+        /// Space after the values or the right icon.
+        public var trailing: CGFloat = 0
+    }
+
+    public struct Stack: Codable, Equatable {
+        /// Space before the first column.
+        public var leading: CGFloat = 0
+        /// Between columns.
+        public var columnGap: CGFloat = 0
+        /// Added to every two-row column's text width.
+        public var columnPadding: CGFloat = 1.5
+        /// Narrowest text width a two-row column reserves.
+        public var minimumColumnWidth: CGFloat = 18
+        /// Space after the last column.
+        public var trailing: CGFloat = 0
+    }
+
+    public var cpuRam = CPURAM()
+    public var speed = Speed()
+    public var stack = Stack()
+
+    public init() {}
+
+    public static var current = WidgetMetrics()
+
+    /// The x offset that places `width` in `column` for a "left", "center" or "right" alignment.
+    public static func offset(_ width: CGFloat, in column: CGFloat, alignment: String) -> CGFloat {
+        switch alignment {
+        case "center": return (column - width) / 2
+        case "right": return column - width
+        default: return 0
+        }
+    }
+}
+
 public struct Constants {
     public static let Popup: Popup_c_s = Popup_c_s()
     public static let Settings: Settings_c_s = Settings_c_s()
