@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "Άνοιγμα ρυθμίσεων ενότητας";
 "Update interval" = "Ενημέρωση μεσοδιαστήματος";
+"Live" = "Ζωντανά";
 "Usage history" = "Ιστορικό χρήσης";
 "Details" = "Λεπτομέρειες";
 "Top processes" = "Κορυφαίες διεργασίες";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "Όριο χρήσης GPU"; // gemma4:31b
 "GPU usage is" = "Η χρήση της GPU είναι %0"; // gemma4:31b
 "ANE utilization" = "Χρήση ANE"; // qwen3.8:27b
-"ANE utilization history" = "Ιστορικό χρήσης ANE"; // qwen3.8:27b
-"FPS history" = "Ιστορικό FPS"; // qwen3.8:27b
-"GPU utilization history" = "Ιστορικό χρήσης GPU"; // qwen3.8:27b
 "Memory usage history" = "Ιστορικό χρήσης μνήμης";
 
 // RAM

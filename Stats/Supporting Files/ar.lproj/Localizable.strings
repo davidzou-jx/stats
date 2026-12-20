@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "فتح إعدادات الوحدة";
 "Update interval" = "فاصل التحديث";
+"Live" = "مباشر";
 "Usage history" = "سجل الاستخدام";
 "Details" = "التفاصيل";
 "Top processes" = "أعلى العمليات";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "عتبة استخدام GPU";
 "GPU usage is" = "استخدام GPU %0";
 "ANE utilization" = "استخدام ANE"; // qwen3.8:27b
-"ANE utilization history" = "سجل استخدام ANE"; // qwen3.8:27b
-"FPS history" = "سجل FPS"; // qwen3.8:27b
-"GPU utilization history" = "سجل استخدام GPU"; // qwen3.8:27b
 "Memory usage history" = "سجل استخدام الذاكرة";
 
 // RAM

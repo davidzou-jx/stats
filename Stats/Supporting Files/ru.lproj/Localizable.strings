@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "Открыть настройки модуля";
 "Update interval" = "Интервал обновления";
+"Live" = "Сейчас";
 "Usage history" = "История использования";
 "Details" = "Подробности";
 "Top processes" = "Топ процессы";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "Порог использования графического процессора";
 "GPU usage is" = "Использование графического процессора %0";
 "ANE utilization" = "Использование ANE"; // qwen3.8:27b
-"ANE utilization history" = "История загрузки ANE"; // qwen3.8:27b
-"FPS history" = "История FPS"; // qwen3.8:27b
-"GPU utilization history" = "История загрузки GPU"; // qwen3.8:27b
 "Memory usage history" = "История использования памяти";
 
 // RAM

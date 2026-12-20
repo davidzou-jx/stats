@@ -116,9 +116,7 @@ private struct NetworkProcessSample {
 }
 
 private let networkProcessSample = SharedSample<NetworkProcessSample> {
-    let result = runCommand(path: "/usr/bin/nettop", arguments: ["-P", "-L", "1", "-n", "-k", "time,interface,state,rx_dupe,rx_ooo,re-tx,rtt_avg,rcvsize,tx_win,tc_class,tc_mgt,cc_algo,P,C,R,W,arch"],
-                            environment: ["NSUnbufferedIO": "YES", "LC_ALL": "en_US.UTF-8"], timeout: 5)
-    guard result.succeeded, let output = String(data: result.output, encoding: .utf8), !output.isEmpty else { return nil }
+    guard let output = nettop() else { return nil }
     return NetworkProcessSample(output: output, time: Date(), uptime: ProcessInfo.processInfo.systemUptime)
 }
 
@@ -858,6 +856,18 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
 }
 
+private func nettop() -> String? {
+    return processList(
+        path: "/usr/bin/nettop",
+        arguments: ["-P", "-L", "1", "-n", "-k", "time,interface,state,rx_dupe,rx_ooo,re-tx,rtt_avg,rcvsize,tx_win,tc_class,tc_mgt,cc_algo,P,C,R,W,arch"],
+        environment: [
+            "NSUnbufferedIO": "YES",
+            "LC_ALL": "en_US.UTF-8"
+        ],
+        timeout: 5
+    )
+}
+
 public class ProcessReader: Reader<[Network_Process]> {
     private let title: String = "Network"
     private var previous: (uptime: TimeInterval, processes: [Network_Process])?
@@ -880,7 +890,6 @@ public class ProcessReader: Reader<[Network_Process]> {
             return
         }
 
-        
         var list: [Network_Process] = []
         var firstLine = false
         sample.output.enumerateLines { (line, _) in

@@ -284,15 +284,12 @@ public class ProcessReader: Reader<[TopProcess]> {
             return
         }
         
-        let result = runCommand(path: "/usr/bin/top", arguments: ["-o", "power", "-l", "2", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,power"])
-        guard result.succeeded, !result.output.isEmpty else { return }
-        let outputData = result.output
+        guard let output = processList(path: "/usr/bin/top", arguments: ["-o", "power", "-l", "2", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,power"]) else { return }
+        guard let header = output.range(of: "\nPID ", options: .backwards) else { return }
 
-        let output = String(data: outputData.advanced(by: outputData.count/2), encoding: .utf8)
-        guard let output, !output.isEmpty else { return }
         
         var processes: [TopProcess] = []
-        output.enumerateLines { (line, _) in
+        String(output[header.upperBound...]).enumerateLines { (line, _) in
             if line.matches("^\\d+ *[^(\\d)]*\\d+\\.*\\d* *$") {
                 let str = line.trimmingCharacters(in: .whitespaces)
                 let pidFind = str.findAndCrop(pattern: "^\\d+")

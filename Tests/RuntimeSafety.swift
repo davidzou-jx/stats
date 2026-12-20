@@ -5,6 +5,25 @@ import Darwin
 @testable import Disk
 
 final class RuntimeSafetyTests: XCTestCase {
+    func testRecordedHistoryKeepsMinuteGapsAndEndpoints() throws {
+        let now = Date(timeIntervalSince1970: 86430)
+        for hours in [1, 6, 12, 24] {
+            var history = PreviewHistory(hours: hours, now: now)
+            let last = Date(timeIntervalSince1970: 86400)
+            let statistic = HistoryStatistic(average: 0.5, minimum: 0.4, maximum: 0.6, count: 2, duration: 60)
+            history.buckets = [history.start, last].map {
+                HistoryBucket(timestamp: $0, recordedAt: $0, snapshot: Data(), values: ["/field:disk~1a.read": statistic])
+            }
+            let plot = history.plot("disk/a.read")
+            XCTAssertEqual(plot.points.count, hours * 60)
+            XCTAssertEqual(plot.points.compactMap { $0?.value }, [0.5, 0.5])
+            XCTAssertNil(plot.points[1])
+            XCTAssertEqual(plot.position(of: try XCTUnwrap(plot.points[0]).ts), 0, accuracy: 0.0001)
+            XCTAssertEqual(plot.position(of: try XCTUnwrap(plot.points[hours * 60 - 1]).ts), 1, accuracy: 0.0001)
+            XCTAssertTrue(history.plot("disk/b.read").points.allSatisfy { $0 == nil })
+        }
+    }
+
     func testChartWindowUsesElapsedTimeAcrossPollingRates() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
         for strideSeconds in [1, 5, 15] {

@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "Modul-Einstellungen öffnen";
 "Update interval" = "Aktualisierungsintervall";
+"Live" = "Live";
 "Usage history" = "Nutzungsverlauf";
 "Details" = "Details";
 "Top processes" = "Top-Prozesse";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "GPU-Auslastungsschwelle";
 "GPU usage is" = "GPU-Auslastung ist %0";
 "ANE utilization" = "ANE-Auslastung"; // qwen3.8:27b
-"ANE utilization history" = "ANE-Auslastungsverlauf"; // qwen3.8:27b
-"FPS history" = "FPS-Verlauf"; // qwen3.8:27b
-"GPU utilization history" = "GPU-Auslastungsverlauf"; // qwen3.8:27b
 "Memory usage history" = "Speichernutzungsverlauf";
 
 // RAM

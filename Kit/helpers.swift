@@ -11,6 +11,7 @@
 // swiftlint:disable file_length
 
 import Cocoa
+import Carbon
 import ServiceManagement
 import UserNotifications
 import WebKit
@@ -566,6 +567,71 @@ public func portalWithColorRow(_ v: NSStackView, color: NSColor, title: String) 
     return (colorView, valueView)
 }
 
+public class PreviewHistoryControl: NSSegmentedControl {
+    private let key: String
+    private let readerKey: String
+    private let callback: (PreviewHistory?) -> Void
+    private var history: PreviewHistory?
+    
+    public init(_ module: ModuleType, reader: AnyClass, callback: @escaping (PreviewHistory?) -> Void) {
+        self.key = "\(module.stringValue)_previewRange"
+        self.readerKey = "\(module.stringValue)@\(readerName(reader))"
+        self.callback = callback
+        
+        super.init(frame: .zero)
+        
+        let range = Store.shared.int(key: self.key, defaultValue: 0)
+        self.segmentCount = PreviewRanges.count
+        self.trackingMode = .selectOne
+        for (i, item) in PreviewRanges.enumerated() {
+            self.setLabel(localizedString(item.value), forSegment: i)
+            self.setTag(Int(item.key) ?? 0, forSegment: i)
+        }
+        if !self.selectSegment(withTag: range) { self.selectedSegment = 0 }
+        self.controlSize = .small
+        self.target = self
+        self.action = #selector(self.changeRange)
+        self.setContentHuggingPriority(.required, for: .horizontal)
+        self.setAccessibilityLabel(localizedString("Chart history"))
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+    
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        self.updateHistory()
+    }
+    
+    @objc private func changeRange() {
+        Store.shared.set(key: self.key, value: self.selectedTag())
+        self.history = nil
+        self.updateHistory()
+        if self.history == nil { self.callback(nil) }
+    }
+    
+    public func updateHistory(refresh: Bool = false) {
+        let hours = self.selectedTag()
+        guard hours > 0, self.window != nil, !self.isHiddenOrHasHiddenAncestor else { return }
+        
+        let now = Date()
+        var history = PreviewHistory(hours: hours, now: now)
+        if self.history?.start == history.start {
+            if refresh { self.callback(self.history) }
+            return
+        }
+        if self.history == nil { self.callback(history) }
+        self.history = history
+        DB.shared.loadHistory(key: self.readerKey, from: history.start, to: now) { [weak self] buckets in
+            guard let self, self.history?.start == history.start else { return }
+            history.buckets = buckets
+            self.history = history
+            self.callback(history)
+        }
+    }
+}
+
 public func previewBadgeRow(_ view: NSStackView?, title: String, status: Bool? = nil, ok: String = "Up", notOk: String = "Down") -> StatusBadgeView {
     let row: NSStackView = NSStackView(frame: NSRect.zero)
     row.heightAnchor.constraint(equalToConstant: 22).isActive = true
@@ -914,80 +980,22 @@ internal class WidgetLabelView: NSView {
     }
 }
 
-public func process(path: String, arguments: [String], timeout: TimeInterval = 30) -> String? {
-    let result = runCommand(path: path, arguments: arguments, timeout: timeout)
-    guard result.succeeded, !result.output.isEmpty else { return nil }
-    return String(data: result.output, encoding: .utf8)
+public func process(path: String, arguments: [String], environment: [String: String]? = nil, timeout: TimeInterval? = nil) -> String? {
+    guard let data = processData(path: path, arguments: arguments, environment: environment, timeout: timeout) else { return nil }
+    return String(data: data, encoding: .utf8)
 }
 
-public func process(path: String, arguments: [String], environment: [String: String]? = nil, timeout: TimeInterval) -> String? {
-    let task = Process()
-    task.executableURL = URL(fileURLWithPath: path)
-    task.arguments = arguments
-    if let environment {
-        task.environment = environment
-    }
-    
-    let inputPipe = Pipe()
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    task.standardInput = inputPipe
-    task.standardOutput = outputPipe
-    task.standardError = errorPipe
-    
-    let exited = DispatchGroup()
-    exited.enter()
-    task.terminationHandler = { _ in exited.leave() }
-    
-    do {
-        try task.run()
-    } catch let err {
-        task.terminationHandler = nil
-        exited.leave()
-        debug("\(path): \(err.localizedDescription)")
-        return nil
-    }
-    
-    var outputData = Data()
-    let drained = DispatchGroup()
-    drained.enter()
-    DispatchQueue.global(qos: .utility).async {
-        outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        drained.leave()
-    }
-    drained.enter()
-    DispatchQueue.global(qos: .utility).async {
-        _ = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        drained.leave()
-    }
-    
-    var timedOut = false
-    if exited.wait(timeout: .now() + timeout) == .timedOut {
-        timedOut = true
-        task.terminate()
-        if exited.wait(timeout: .now() + 2) == .timedOut {
-            kill(task.processIdentifier, SIGKILL)
-            _ = exited.wait(timeout: .now() + 2)
-        }
-    }
-    
-    inputPipe.fileHandleForWriting.closeFile()
-    guard drained.wait(timeout: .now() + 2) == .success else {
-        error("\(path) did not exit within \(Int(timeout))s and could not be killed")
-        return nil
-    }
-    outputPipe.fileHandleForReading.closeFile()
-    errorPipe.fileHandleForReading.closeFile()
-    
-    if timedOut {
-        error("\(path) did not exit within \(Int(timeout))s, terminated")
-        return nil
-    }
-    
-    let output = String(data: outputData, encoding: .utf8)
-    guard let output, !output.isEmpty else { return nil }
-    
-    return output
+public func processList(path: String, arguments: [String], environment: [String: String]? = nil, timeout: TimeInterval? = nil) -> String? {
+    guard let data = processData(path: path, arguments: arguments, environment: environment, timeout: timeout) else { return nil }
+    // swiftlint:disable:next optional_data_string_conversion
+    return String(decoding: data, as: UTF8.self)
+}
+
+private func processData(path: String, arguments: [String], environment: [String: String]?, timeout: TimeInterval?) -> Data? {
+    // Process names may need lossy decoding, but all commands still share the same limits.
+    let result = runCommand(path: path, arguments: arguments, environment: environment, timeout: timeout ?? 30)
+    guard result.succeeded, !result.output.isEmpty else { return nil }
+    return result.output
 }
 
 public class SettingsContainerView: NSStackView {
@@ -1171,7 +1179,7 @@ public class PreferencesSection: NSStackView {
     private let container: NSStackView = NSStackView()
     private var subtitleField: NSTextField?
     
-    public init(title: String = "", subtitle: String = "", id: String? = nil, _ components: [NSView] = []) {
+    public init(title: String = "", subtitle: String = "", accessory: NSView? = nil, id: String? = nil, _ components: [NSView] = []) {
         super.init(frame: .zero)
         
         self.orientation = .vertical
@@ -1181,8 +1189,8 @@ public class PreferencesSection: NSStackView {
             self.identifier = NSUserInterfaceItemIdentifier(id)
         }
         
-        if !title.isEmpty || !subtitle.isEmpty {
-            self.addHeader(title: title, subtitle: subtitle)
+        if !title.isEmpty || !subtitle.isEmpty || accessory != nil {
+            self.addHeader(title: title, subtitle: subtitle, accessory: accessory)
         }
         
         self.container.orientation = .vertical
@@ -1212,7 +1220,7 @@ public class PreferencesSection: NSStackView {
         self.container.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.025).cgColor
     }
     
-    private func addHeader(title: String, subtitle: String) {
+    private func addHeader(title: String, subtitle: String, accessory: NSView?) {
         let view = NSStackView()
         view.heightAnchor.constraint(equalToConstant: 26).isActive = true
         
@@ -1233,6 +1241,9 @@ public class PreferencesSection: NSStackView {
         view.addArrangedSubview(firstField)
         view.addArrangedSubview(NSView())
         view.addArrangedSubview(secondField)
+        if let accessory {
+            view.addArrangedSubview(accessory)
+        }
         
         self.addArrangedSubview(view)
     }
@@ -2109,6 +2120,122 @@ public struct UserContext {
             }
         }
         return CFPreferencesCopyAppValue("NSStatusItem Visible FocusModes" as CFString, "com.apple.controlcenter" as CFString) as? Bool ?? false
+    }
+}
+
+internal struct PopupHotKey: Hashable {
+    let keyCode: UInt32
+    let modifiers: UInt32
+    
+    private static let modifierFlags: [UInt16: Int] = [59: controlKey, 60: shiftKey, 55: cmdKey, 58: optionKey]
+    private static let functionKeys: Set<Int> = [
+        kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+        kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20
+    ]
+    
+    init?(_ binding: [UInt16]) {
+        guard let key = binding.last, key < 128, !(54...63).contains(key) else { return nil }
+        
+        var flags = 0
+        for code in binding.dropLast() {
+            guard let flag = Self.modifierFlags[code], flags & flag == 0 else { return nil }
+            flags |= flag
+        }
+        guard flags & (controlKey | cmdKey | optionKey) != 0 || Self.functionKeys.contains(Int(key)) else { return nil }
+        
+        self.keyCode = UInt32(key)
+        self.modifiers = UInt32(flags)
+    }
+}
+
+public final class PopupHotKeys {
+    private static let signature: OSType = 0x53746174 // Stat
+    private let modules: [Module]
+    private var handler: EventHandlerRef?
+    private var hotKeys: [EventHotKeyRef] = []
+    private var recording: Bool = false
+    
+    public init(modules: [Module]) {
+        self.modules = modules
+        
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            var id = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            guard let context, status == noErr, id.signature == PopupHotKeys.signature else { return OSStatus(eventNotHandledErr) }
+            
+            Unmanaged<PopupHotKeys>.fromOpaque(context).takeUnretainedValue().togglePopup(id.id)
+            return noErr
+        }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &self.handler)
+        guard status == noErr else {
+            error("Failed to install popup hot key handler: \(status)")
+            return
+        }
+        
+        NotificationCenter.default.addObserver(self, selector: #selector(self.moduleChanged), name: .toggleModule, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.moduleChanged), name: .toggleWidget, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.moduleChanged), name: .pause, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.recordingChanged), name: KeyboardShartcutView.recordingChanged, object: nil)
+        self.refresh()
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        self.unregister()
+        if let handler = self.handler {
+            RemoveEventHandler(handler)
+        }
+    }
+    
+    @objc private func moduleChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.refresh()
+        }
+    }
+    
+    @objc private func recordingChanged(_ notification: Notification) {
+        guard let recording = notification.object as? Bool else { return }
+        self.recording = recording
+        self.refresh()
+    }
+    
+    private func unregister() {
+        self.hotKeys.forEach { UnregisterEventHotKey($0) }
+        self.hotKeys.removeAll()
+    }
+    
+    private func refresh() {
+        self.unregister()
+        guard self.handler != nil, !self.recording else { return }
+        
+        var registered: Set<PopupHotKey> = []
+        for module in self.modules where module.enabled {
+            guard let shortcut = PopupHotKey(module.popupKeyboardShortcut),
+                  module.menuBar.widgets.contains(where: { $0.isActive }),
+                  registered.insert(shortcut).inserted else { continue }
+            
+            let id = EventHotKeyID(signature: Self.signature, id: UInt32(module.moduleType.rawValue))
+            var hotKey: EventHotKeyRef?
+            let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &hotKey)
+            guard status == noErr, let hotKey else {
+                error("Failed to register \(module.name) popup hot key: \(status)")
+                continue
+            }
+            self.hotKeys.append(hotKey)
+        }
+    }
+    
+    private func togglePopup(_ id: UInt32) {
+        guard let module = self.modules.first(where: { $0.enabled && $0.moduleType.rawValue == Int(id) }),
+              let widget = module.menuBar.widgets.first(where: { $0.isActive }),
+              let window = widget.item.window else { return }
+        
+        NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: [
+            "module": module.name,
+            "widget": widget.type,
+            "origin": window.frame.origin,
+            "center": window.frame.width/2
+        ])
     }
 }
 

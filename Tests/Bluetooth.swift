@@ -74,6 +74,8 @@ class BluetoothTests: XCTestCase {
     
     func testDeviceReplacementAtSameCount() {
         let popup = Popup()
+        popup.prepareForDisplay()
+        defer { popup.releaseContent() }
         let settings = Settings()
         let notifications = Notifications(.bluetooth)
         let transitions = [["bluetooth", "mouse"], ["usb", "mouse"], ["bluetooth", "mouse"], ["mouse"], [], ["usb"]]
@@ -90,6 +92,13 @@ class BluetoothTests: XCTestCase {
         for addresses in transitions {
             let list = addresses.map({ self.device(address: $0, name: $0) })
             popup.batteryCallback(list)
+            // A detached popup caches updates on the main queue. Replay them as it appears.
+            let updated = expectation(description: "Bluetooth popup received the device list")
+            DispatchQueue.main.async {
+                popup.appear()
+                updated.fulfill()
+            }
+            wait(for: [updated], timeout: 2)
             settings.setList(list)
             notifications.callback(list)
             

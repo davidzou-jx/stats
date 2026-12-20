@@ -222,6 +222,35 @@ public class ChartView: NSView {
     }
 }
 
+public struct PreviewHistory {
+    let start: Date
+    let count: Int
+    var buckets: [HistoryBucket] = []
+    
+    init(hours: Int, now: Date) {
+        self.count = hours * 60
+        let minute = floor(now.timeIntervalSince1970 / 60)
+        self.start = Date(timeIntervalSince1970: (minute - Double(self.count - 1)) * 60)
+    }
+    
+    func plot(_ field: String) -> LineChartData.Plot {
+        // Each bucket sits at its minute boundary. Keep gaps and both endpoints fixed.
+        let span = TimeInterval(max(1, self.count - 1) * 60)
+        return LineChartData.Plot(end: self.start.addingTimeInterval(span), duration: span, points: self.points(field))
+    }
+
+    func points(_ field: String) -> [DoubleValue?] {
+        let path = "/field:\(DB.historyPath(field))"
+        var points = [DoubleValue?](repeating: nil, count: self.count)
+        for bucket in self.buckets {
+            let index = Int(bucket.timestamp.timeIntervalSince(self.start) / 60)
+            guard points.indices.contains(index), let value = bucket.values[path] else { continue }
+            points[index] = DoubleValue(value.average, at: bucket.timestamp)
+        }
+        return points
+    }
+}
+
 public final class LineChartData {
     // Keep recent readings intact. When the window fills up, fold dense readings
     // into time buckets. Counts keep later merges weighted by the original samples.
@@ -370,6 +399,7 @@ public class LineChartView: ChartView {
     
     private let history: LineChartData
     private var frozenPlot: LineChartData.Plot?
+    private var historicalPlot: LineChartData.Plot?
     private var transparent: Bool = true
     private var gradientFill: Bool = true
     private var flipY: Bool = false
@@ -452,7 +482,8 @@ public class LineChartView: ChartView {
 
     internal func drawChart(at date: Date = Date(), size: NSSize? = nil) {
         let size = size ?? self.bounds.size
-        let plot = self.frozenPlot ?? self.history.plot(at: date, columns: Int(size.width * 2))
+        let isHistorical = self.historicalPlot != nil
+        let plot = self.frozenPlot ?? self.historicalPlot ?? self.history.plot(at: date, columns: Int(size.width * 2))
         var transparent: Bool = true
         var gradientFill: Bool = true
         var flipY: Bool = false
@@ -574,8 +605,8 @@ public class LineChartView: ChartView {
             }
         }
         
-        self.minMaxLabel.isHidden = !minMax
-        if minMax {
+        self.minMaxLabel.isHidden = !minMax || (isHistorical && lines.isEmpty)
+        if !self.minMaxLabel.isHidden {
             self.minMaxLabel.stringValue = toolTipFunc?(DoubleValue(maxValue)) ?? "\(Int(maxValue.rounded(toPlaces: 2) * 100))\(suffix)"
             self.minMaxLabel.textColor = self.isDarkMode ? .white : .textColor
             self.minMaxLabel.sizeToFit()
@@ -591,8 +622,8 @@ public class LineChartView: ChartView {
             ]
             
             let spacing: CGFloat = 8
-            let showDay = plot.duration >= 86400
-            self.legendDateFormatter.dateFormat = showDay ? "dd/MM HH:mm" : "HH:mm:ss"
+            let showDay = plot.duration >= 86400 || (isHistorical && points.count >= 1440)
+            self.legendDateFormatter.dateFormat = showDay ? "dd/MM HH:mm" : (isHistorical ? "HH:mm" : "HH:mm:ss")
             let sampleWidth = showDay ? "00/00 00:00".widthOfString(usingFont: legendFont) : LineChartView.xLegendSampleWidth
             let count = min(Int(min(5, plot.duration + 1)), max(2, Int(chartWidth / (sampleWidth + spacing))))
             var lastMaxX: CGFloat = -.greatestFiniteMagnitude
@@ -655,6 +686,7 @@ public class LineChartView: ChartView {
             }
             
             if let over, let under {
+                if isHistorical && min(overDist, underDist) > chartWidth * 30 / CGFloat(plot.duration) { return }
                 let nearest = (overDist < underDist) ? over : under
                 let vLine = NSBezierPath()
                 vLine.move(to: CGPoint(x: nearest.point.x, y: xLegendHeight))
@@ -725,7 +757,7 @@ public class LineChartView: ChartView {
     
     public func historyUpdated() {
         self.onMain { [weak self] in
-            guard let self, self.window?.isVisible ?? false else { return }
+            guard let self, self.historicalPlot == nil, self.window?.isVisible ?? false else { return }
             let now = CACurrentMediaTime()
             let dt = now - self.lastSlideAt
             self.lastSlideAt = now
@@ -766,6 +798,16 @@ public class LineChartView: ChartView {
         self.displayIfVisible()
     }
     
+    public func setHistory(_ history: PreviewHistory?, field: String) {
+        self.onMain { [weak self] in
+            guard let self else { return }
+            self.historicalPlot = history?.plot(field)
+            self.frozenPlot = nil
+            self.plot.layer?.removeAnimation(forKey: "slide")
+            self.needsDisplay = true
+        }
+    }
+
     public func setColor(_ newColor: NSColor) {
         guard self.read({ self.color }) != newColor else { return }
         self.write { self.color = newColor }
@@ -849,7 +891,7 @@ public class LineChartView: ChartView {
     
     public override func mouseDown(with: NSEvent) {
         guard self.tooltipEnabledSnapshot else { return }
-        self.frozenPlot = self.history.plot(at: Date(), columns: Int(self.bounds.width * 2))
+        self.frozenPlot = self.historicalPlot ?? self.history.plot(at: Date(), columns: Int(self.bounds.width * 2))
     }
 
     public override func mouseUp(with: NSEvent) {
@@ -959,6 +1001,11 @@ public class NetworkChartView: ChartView {
     public func setDuration(_ seconds: Int) {
         self.inChart.setDuration(seconds)
         self.outChart.setDuration(seconds)
+    }
+
+    public func setHistory(_ history: PreviewHistory?, upload: String, download: String) {
+        self.inChart.setHistory(history, field: download)
+        self.outChart.setHistory(history, field: upload)
     }
     
     public func setScale(_ newScale: Scale, _ fixedScale: Double = 1) {

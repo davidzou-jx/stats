@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "Modul beállításainak megnyitása";
 "Update interval" = "Frissítési időköz";
+"Live" = "Élő";
 "Usage history" = "Használati előzmények";
 "Details" = "Részletek";
 "Top processes" = "Top folyamatok";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "GPU használati küszöb";
 "GPU usage is" = "%0 a GPU használat";
 "ANE utilization" = "ANE kihasználtság"; // qwen3.8:27b
-"ANE utilization history" = "ANE-kihasználtság-történet"; // qwen3.8:27b
-"FPS history" = "FPS előzmények"; // qwen3.8:27b
-"GPU utilization history" = "GPU kihasználtsági előzmények"; // qwen3.8:27b
 "Memory usage history" = "Memóriahasználati előzmények";
 
 // RAM

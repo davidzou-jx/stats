@@ -26,6 +26,7 @@ internal class Preview: PreviewWrapper {
     private var pressureLineChart: LineChartView? = nil
     private var swapCircle: PieChartView? = nil
     private var swapLineChart: LineChartView? = nil
+    private var historyControl: PreviewHistoryControl? = nil
     
     private var appColorState: SColor = .secondBlue
     private var appColor: NSColor { self.appColorState.additional as? NSColor ?? NSColor.systemRed }
@@ -72,7 +73,13 @@ internal class Preview: PreviewWrapper {
         splitView.addArrangedSubview(PreferencesSection(title: localizedString("Swap"), [self.swapView()]))
         
         self.addArrangedSubview(PreferencesSection([self.usageView()]))
-        self.addArrangedSubview(PreferencesSection(title: localizedString("Usage history"), [
+        
+        self.historyControl = PreviewHistoryControl(self.module, reader: UsageReader.self) { [weak self] history in
+            self?.loadLineChart?.setHistory(history, field: "usage")
+            self?.pressureLineChart?.setHistory(history, field: "pressure")
+            self?.swapLineChart?.setHistory(history, field: "swap")
+        }
+        self.addArrangedSubview(PreferencesSection(title: localizedString("Usage history"), accessory: self.historyControl, [
             self.historyView(),
             self.chartDuration.row { [weak self] seconds in
                 self?.loadLineChart?.setDuration(seconds)
@@ -101,6 +108,7 @@ internal class Preview: PreviewWrapper {
         self.pressureLineChart = nil
         self.swapCircle = nil
         self.swapLineChart = nil
+        self.historyControl = nil
         self.usedField = nil
         self.freeField = nil
         self.appField = nil
@@ -338,6 +346,7 @@ internal class Preview: PreviewWrapper {
             }
             self.swapHistory.append(DoubleValue(value.swap.used, at: date))
             self.swapLineChart?.historyUpdated()
+            self.historyControl?.updateHistory()
             guard self.contentLoaded else { return }
             self.renderLoad(value)
         })

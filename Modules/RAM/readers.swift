@@ -135,13 +135,14 @@ public class ProcessReader: Reader<[TopProcess]> {
             return
         }
         
-        let arguments = self.combinedProcesses
-            ? ["-l", "1", "-o", "mem", "-stats", "pid,command,mem"]
-            : ["-l", "1", "-o", "mem", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,mem"]
-        let command = runCommand(path: "/usr/bin/top", arguments: arguments)
-        guard command.succeeded, !command.output.isEmpty else { return }
-        // top may truncate a multibyte process name at its column boundary.
-        let output = String(decoding: command.output, as: UTF8.self)
+        let arguments: [String]
+        if self.combinedProcesses {
+            arguments = ["-l", "1", "-o", "mem", "-stats", "pid,command,mem"]
+        } else {
+            arguments = ["-l", "1", "-o", "mem", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,mem"]
+        }
+        
+        guard let output = processList(path: "/usr/bin/top", arguments: arguments) else { return }
 
         var processes: [TopProcess] = []
         output.enumerateLines { (line, _) in
@@ -239,13 +240,12 @@ public class ProcessReader: Reader<[TopProcess]> {
         
         let pid = Int(pidString.filter("01234567890.".contains)) ?? 0
         var usage = Double(usageString.filter("01234567890.".contains)) ?? 0
-        if usageString.last == "G" {
-            usage *= 1024 // apply gigabyte multiplier
-        } else if usageString.last == "K" {
-            usage /= 1024 // apply kilobyte divider
-        } else if usageString.last == "M" && usageString.count == 5 {
-            usage /= 1024
-            usage *= 1000
+        switch usageString.last(where: { $0.isLetter }) {
+        case "K": usage *= 1024
+        case "M": usage *= 1024 * 1024
+        case "G": usage *= 1024 * 1024 * 1024
+        case "T": usage *= 1024 * 1024 * 1024 * 1024
+        default: break
         }
         
         var name: String = command
@@ -257,6 +257,6 @@ public class ProcessReader: Reader<[TopProcess]> {
             name = "Docker"
         }
         
-        return TopProcess(pid: pid, name: name, usage: usage * Double(1000 * 1000))
+        return TopProcess(pid: pid, name: name, usage: usage)
     }
 }

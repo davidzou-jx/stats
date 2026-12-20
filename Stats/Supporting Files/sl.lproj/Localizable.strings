@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "Odpri nastavitve modula";
 "Update interval" = "Interval posodabljanja";
+"Live" = "V živo";
 "Usage history" = "Zgodovina uporabe";
 "Details" = "Podrobnosti";
 "Top processes" = "Najaktivnejši procesi";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "Prag uporabe GPU";
 "GPU usage is" = "Uporaba GPU je %0";
 "ANE utilization" = "Izkoriščenost ANE"; // qwen3.8:27b
-"ANE utilization history" = "Zgodovina izrabe ANE"; // qwen3.8:27b
-"FPS history" = "Zgodovina FPS"; // qwen3.8:27b
-"GPU utilization history" = "Zgodovina izkoriščenosti GPU"; // qwen3.8:27b
 "Memory usage history" = "Zgodovina uporabe pomnilnika";
 
 // RAM

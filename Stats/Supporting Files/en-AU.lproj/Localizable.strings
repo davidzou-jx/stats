@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "Open module settings";
 "Update interval" = "Update interval";
+"Live" = "Live";
 "Usage history" = "Usage history";
 "Details" = "Details";
 "Top processes" = "Top processes";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "GPU usage threshold";
 "GPU usage is" = "GPU usage is %0";
 "ANE utilization" = "ANE utilisation";
-"ANE utilization history" = "ANE utilisation history";
-"FPS history" = "FPS history";
-"GPU utilization history" = "GPU utilisation history";
 "Memory usage history" = "Memory usage history";
 
 // RAM

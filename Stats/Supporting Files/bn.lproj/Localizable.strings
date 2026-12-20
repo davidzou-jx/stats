@@ -252,6 +252,7 @@
 // Module Kit
 "Open module settings" = "মডিউল সেটিংস খুলুন";
 "Update interval" = "আপডেটের ব্যবধান";
+"Live" = "লাইভ";
 "Usage history" = "ব্যবহারের ইতিহাস";
 "Details" = "বিস্তারিত";
 "Top processes" = "শীর্ষ প্রসেস";
@@ -325,9 +326,6 @@
 "GPU usage threshold" = "GPU ব্যবহারের সীমা";
 "GPU usage is" = "GPU ব্যবহার %0";
 "ANE utilization" = "ANE ব্যবহার"; // qwen3.8:27b
-"ANE utilization history" = "ANE ব্যবহারের ইতিহাস"; // qwen3.8:27b
-"FPS history" = "FPS ইতিহাস"; // qwen3.8:27b
-"GPU utilization history" = "GPU ব্যবহারের ইতিহাস"; // qwen3.8:27b
 "Memory usage history" = "মেমোরি ব্যবহারের ইতিহাস";
 
 // RAM

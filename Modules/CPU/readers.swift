@@ -199,7 +199,7 @@ public class ProcessReader: Reader<[TopProcess]> {
             return
         }
         
-        guard let output = process(path: "/bin/ps", arguments: ["-Aceo pid,pcpu,comm", "-r"]) else { return }
+        guard let output = processList(path: "/bin/ps", arguments: ["-Aceo pid,pcpu,comm", "-r"]) else { return }
 
         var index = 0
         var processes: [TopProcess] = []
