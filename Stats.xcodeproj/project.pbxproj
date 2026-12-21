@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		D0FC00000000000000000002 /* FanControllerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FC00000000000000000001 /* FanControllerClient.swift */; };
+		D0FC00000000000000000006 /* EnergyMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FC00000000000000000005 /* EnergyMode.swift */; };
 		D0FC00000000000000000004 /* FanControllerSetup.md in Resources */ = {isa = PBXBuildFile; fileRef = D0FC00000000000000000003 /* FanControllerSetup.md */; };
 		A17E00000000000000000004 /* ReadScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17E00000000000000000003 /* ReadScheduler.swift */; };
 		A17E00000000000000000002 /* Command.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17E00000000000000000001 /* Command.swift */; };
@@ -500,6 +501,7 @@
 
 /* Begin PBXFileReference section */
 		D0FC00000000000000000001 /* FanControllerClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanControllerClient.swift; sourceTree = "<group>"; };
+		D0FC00000000000000000005 /* EnergyMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyMode.swift; sourceTree = "<group>"; };
 		D0FC00000000000000000003 /* FanControllerSetup.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = FanControllerSetup.md; sourceTree = "<group>"; };
 		A17E00000000000000000003 /* ReadScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadScheduler.swift; sourceTree = "<group>"; };
 		A17E00000000000000000001 /* Command.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Command.swift; sourceTree = "<group>"; };
@@ -1058,6 +1060,7 @@
 				9A28481B2666AB3500EC1F6D /* constants.swift */,
 				9A28481A2666AB3500EC1F6D /* extensions.swift */,
 				9A28481D2666AB3600EC1F6D /* helpers.swift */,
+				D0FC00000000000000000005 /* EnergyMode.swift */,
 				D0FC00000000000000000001 /* FanControllerClient.swift */,
 				D0FC00000000000000000003 /* FanControllerSetup.md */,
 				9A28481C2666AB3500EC1F6D /* types.swift */,
@@ -2198,6 +2201,7 @@
 			files = (
 				5E0C63A42FBE5F0100D9BA42 /* FanCurve.swift in Sources */,
 				D0FC00000000000000000002 /* FanControllerClient.swift in Sources */,
+				D0FC00000000000000000006 /* EnergyMode.swift in Sources */,
 				5C621D822B4770D6004ED7AF /* process.swift in Sources */,
 				9AD7F866266F759200E5F863 /* smc.swift in Sources */,
 				9A2847612666AA2700EC1F6D /* PieChart.swift in Sources */,

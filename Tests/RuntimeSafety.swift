@@ -276,4 +276,27 @@ final class RuntimeSafetyTests: XCTestCase {
         XCTAssertEqual(SMARTConversion.bytes(boundary), boundary * 512_000)
         XCTAssertEqual(SMARTConversion.bytes(boundary + 1), Int64.max)
     }
+    
+    func testEnergyModeReadsBothPreferenceFormatsAndTintsOnlyNonDefaultModes() {
+        // Current macOS: the pmset powermode value under LowPowerMode.
+        XCTAssertEqual(EnergyModeMonitor.mode(from: ["LowPowerMode": 0]), .automatic)
+        XCTAssertEqual(EnergyModeMonitor.mode(from: ["LowPowerMode": 1, "HighPowerMode": 0]), .low)
+        XCTAssertEqual(EnergyModeMonitor.mode(from: ["LowPowerMode": 2, "HighPowerMode": 0]), .high)
+        // Older releases: two booleans.
+        XCTAssertEqual(EnergyModeMonitor.mode(from: ["LowPowerMode": 0, "HighPowerMode": 1]), .high)
+        XCTAssertEqual(EnergyModeMonitor.mode(from: ["HighPowerMode": 1]), .high)
+        XCTAssertNil(EnergyModeMonitor.mode(from: ["LowPowerMode": 7]))
+        XCTAssertNil(EnergyModeMonitor.mode(from: [:]))
+        
+        XCTAssertNil(EnergyMode.automatic.batteryTint)
+        XCTAssertEqual(EnergyMode.low.batteryTint, EnergyMode.low.color)
+        XCTAssertEqual(EnergyMode.high.batteryTint, EnergyMode.high.color)
+        XCTAssertEqual(Set(EnergyMode.allCases.map { $0.color }).count, EnergyMode.allCases.count)
+        
+        let all = EnergyMode.allCases
+        let onBattery = EnergyModeSnapshot(currentSource: .battery, sources: [.battery, .ac], modes: [.battery: .low, .ac: .high], supportedModes: [.battery: all, .ac: all])
+        XCTAssertEqual(onBattery.current, .low)
+        let onUPS = EnergyModeSnapshot(currentSource: nil, sources: [.battery, .ac], modes: [.battery: .low, .ac: .high], supportedModes: [.battery: all, .ac: all])
+        XCTAssertNil(onUPS.current)
+    }
 }

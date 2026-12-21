@@ -20,12 +20,14 @@ public class BatteryWidget: WidgetWrapper {
     private var hideAdditionalWhenFull: Bool = true
     private var xlSizeState: Bool = false
     private var chargerIconInside: Bool = true
+    private var energyModeState: Bool = true
     
     private var _percentage: Double? = nil
     private var _time: Int = 0
     private var _charging: Bool = false
     private var _ACStatus: Bool = false
     private var _optimizedCharging: Bool = false
+    private var _energyMode: EnergyMode? = nil
     
     public init(title: String, preview: Bool = false) {
         let widgetTitle: String = title
@@ -47,6 +49,7 @@ public class BatteryWidget: WidgetWrapper {
             self.hideAdditionalWhenFull = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_hideAdditionalWhenFull", defaultValue: self.hideAdditionalWhenFull)
             self.xlSizeState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_xlSize", defaultValue: self.xlSizeState)
             self.chargerIconInside = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_chargerInside", defaultValue: self.chargerIconInside)
+            self.energyModeState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_energyMode", defaultValue: self.energyModeState)
         }
         
         if preview {
@@ -72,6 +75,7 @@ public class BatteryWidget: WidgetWrapper {
         var ACStatus: Bool = false
         var optimizedCharging: Bool = false
         var timeFormat: String = "short"
+        var energyMode: EnergyMode? = nil
         self.queue.sync {
             percentage = self._percentage
             time = self._time
@@ -79,6 +83,7 @@ public class BatteryWidget: WidgetWrapper {
             ACStatus = self._ACStatus
             optimizedCharging = self._optimizedCharging
             timeFormat = self.timeFormat
+            energyMode = self._energyMode
         }
         
         var width: CGFloat = 0
@@ -188,7 +193,9 @@ public class BatteryWidget: WidgetWrapper {
             let innerOffset: CGFloat = -offset + borderWidth + 1
             let innerRadius: CGFloat = self.xlSizeState ? 2 : 1
             var colorState = self.colorState
-            let color = percentage.batteryColor(color: colorState)
+            // Low Power and High Power recolor the fill, like macOS does for Low Power.
+            let energyTint = self.energyModeState ? energyMode?.batteryTint : nil
+            let color = energyTint ?? percentage.batteryColor(color: colorState)
             let innerPercentage = self.additional == "innerPercentage" && (!ACStatus || !self.chargerIconInside)
             
             if innerPercentage {
@@ -199,7 +206,7 @@ public class BatteryWidget: WidgetWrapper {
                     width: maxWidth,
                     height: batterySize.height - offset*2 - borderWidth*2 - 1
                 ), xRadius: innerRadius, yRadius: innerRadius)
-                (self.colorState ? color : NSColor.textColor).withAlphaComponent(0.5).set()
+                (self.colorState || energyTint != nil ? color : NSColor.textColor).withAlphaComponent(0.5).set()
                 innerUnderground.fill()
             }
             
@@ -418,6 +425,20 @@ public class BatteryWidget: WidgetWrapper {
         }
     }
     
+    /// Energy Mode now in effect; nil when unknown.
+    public func setEnergyMode(_ mode: EnergyMode?) {
+        let updated = self.queue.sync { () -> Bool in
+            guard self._energyMode != mode else { return false }
+            self._energyMode = mode
+            return true
+        }
+        if updated && self.energyModeState {
+            DispatchQueue.main.async(execute: {
+                self.needsDisplay = true
+            })
+        }
+    }
+    
     // MARK: - Settings
     
     public override func settings() -> NSView {
@@ -428,7 +449,7 @@ public class BatteryWidget: WidgetWrapper {
             additionalOptions = additionalOptions.filter({ $0.key == "none" || $0.key == "percentage" })
         }
         
-        view.addArrangedSubview(PreferencesSection([
+        var rows: [NSView] = [
             PreferencesRow(localizedString("Additional information"), component: self.selectView(
                 action: #selector(self.toggleAdditional),
                 items: additionalOptions,
@@ -450,7 +471,15 @@ public class BatteryWidget: WidgetWrapper {
                 action: #selector(self.toggleChargerIconInside),
                 state: self.chargerIconInside
             ))
-        ]))
+        ]
+        // Energy Mode belongs to this Mac's battery, not to Bluetooth devices.
+        if self.title != "Bluetooth" {
+            rows.append(PreferencesRow(localizedString("Color by energy mode"), component: self.switchView(
+                action: #selector(self.toggleEnergyMode),
+                state: self.energyModeState
+            )))
+        }
+        view.addArrangedSubview(PreferencesSection(rows))
         
         return view
     }
@@ -483,6 +512,12 @@ public class BatteryWidget: WidgetWrapper {
     @objc private func toggleChargerIconInside(_ sender: NSControl) {
         self.chargerIconInside = controlState(sender)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_chargerInside", value: self.chargerIconInside)
+        self.display()
+    }
+    
+    @objc private func toggleEnergyMode(_ sender: NSControl) {
+        self.energyModeState = controlState(sender)
+        Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_energyMode", value: self.energyModeState)
         self.display()
     }
 }

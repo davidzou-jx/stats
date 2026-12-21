@@ -122,6 +122,13 @@ public class Battery: Module {
         }
         
         self.setReaders([self.usageReader, self.processReader])
+        
+        NotificationCenter.default.addObserver(self, selector: #selector(self.energyModeChanged), name: EnergyModeMonitor.didChange, object: nil)
+        self.energyModeChanged()
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self, name: EnergyModeMonitor.didChange, object: nil)
     }
     
     public override func willTerminate() {
@@ -135,8 +142,24 @@ public class Battery: Module {
         return !sources.isEmpty
     }
     
+    /// Energy Mode changes arrive from powerd at once; this also runs on plug and unplug,
+    /// since each power source keeps its own mode.
+    @objc private func energyModeChanged() {
+        guard self.enabled else { return }
+        let snapshot = EnergyModeMonitor.shared.snapshot
+        self.popupView.energyModeCallback(snapshot)
+        self.menuBar.widgets.filter{ $0.isActive }.forEach { (w: SWidget) in
+            (w.item as? BatteryWidget)?.setEnergyMode(snapshot?.current)
+        }
+    }
+    
     private func usageCallback(_ raw: Battery_Usage?) {
         guard let value = raw, self.enabled else { return }
+        
+        // A cheap re-read (~0.3 ms) in case powerd's change notice was missed;
+        // energyModeChanged() follows only when the value changed.
+        EnergyModeMonitor.shared.refresh()
+        let energyMode = EnergyModeMonitor.shared.snapshot?.current
         
         self.popupView.usageCallback(value)
         self.portalView.loadCallback(value)
@@ -159,6 +182,7 @@ public class Battery: Module {
                     optimizedCharging: value.optimizedChargingEngaged,
                     time: value.isBatteryPowered ? value.timeToEmpty : value.timeToCharge
                 )
+                widget.setEnergyMode(energyMode)
             case let widget as BatteryDetailsWidget:
                 widget.setValue(
                     percentage: value.level,

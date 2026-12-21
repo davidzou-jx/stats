@@ -112,12 +112,8 @@ private enum FanControllerClientError: Error, CustomStringConvertible {
     }
 }
 
-/// macOS Energy Mode, set through fancontrold (Apple has no public API to change it).
-public enum EnergyMode: String, Codable, CaseIterable {
-    case low
-    case automatic
-    case high
-}
+// EnergyMode lives in EnergyMode.swift; Stats reads it directly and only
+// writes go through fancontrold, because Apple has no public API to change it.
 
 /// Energy Mode for the source that is powering the Mac now.
 public struct EnergyModeState: Equatable {

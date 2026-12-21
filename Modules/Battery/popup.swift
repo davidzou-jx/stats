@@ -135,6 +135,7 @@ internal class Popup: PopupWrapper {
         
         let batteryView = BatteryView()
         batteryView.heightAnchor.constraint(equalTo: batteryView.widthAnchor, multiplier: 0.85 * 60/130).isActive = true
+        batteryView.setEnergyTint(EnergyModeMonitor.shared.snapshot?.current?.batteryTint)
         self.dashboardBatteryView = batteryView
         
         let information = NSStackView()
@@ -437,6 +438,12 @@ internal class Popup: PopupWrapper {
         }
     }
     
+    /// New Energy Mode from EnergyModeMonitor; called on the main queue.
+    public func energyModeCallback(_ snapshot: EnergyModeSnapshot?) {
+        self.dashboardBatteryView?.setEnergyTint(snapshot?.current?.batteryTint)
+        self.energyModeView?.update(snapshot)
+    }
+    
     public func processCallback(_ list: [TopProcess]) {
         self.apply(list, to: self.processesCache, render: self.renderProcesses)
     }
@@ -488,6 +495,8 @@ internal class BatteryView: NSView {
     private var percentage: Double = 0
     private var connected: Bool = false
     private var charging: Bool = false
+    /// Low Power / High Power color, as in the menu bar; nil keeps the level colors.
+    private var energyTint: NSColor? = nil
     
     public override init(frame: NSRect = NSRect.zero) {
         super.init(frame: frame)
@@ -555,7 +564,8 @@ internal class BatteryView: NSView {
             width: fillWidth,
             height: innerHeight
         ), xRadius: fillRadius, yRadius: fillRadius)
-        self.percentage.batteryColorV2().set()
+        let fillColor = self.energyTint ?? self.percentage.batteryColorV2()
+        fillColor.set()
         inner.lineWidth = 0
         inner.stroke()
         inner.close()
@@ -570,14 +580,16 @@ internal class BatteryView: NSView {
             let symbolSize: CGFloat = 24 * scale
             
             if self.percentage > 0.55 {
-                guard let body = self.coloredSymbol(symbolName, color: .white, size: symbolSize) else { return }
+                // White is hard to read on the light Low Power mint.
+                let symbolColor: NSColor = self.energyTint == NSColor.systemMint ? .black : .white
+                guard let body = self.coloredSymbol(symbolName, color: symbolColor, size: symbolSize) else { return }
                 let size: NSSize = body.size
                 body.draw(in: NSRect(x: center.x - (size.width/2), y: center.y - (size.height/2), width: size.width, height: size.height))
                 return
             }
             
             guard let outline = self.coloredSymbol(symbolName, color: .black, size: symbolSize),
-                  let body = self.coloredSymbol(symbolName, color: self.percentage.batteryColorV2(), size: symbolSize) else { return }
+                  let body = self.coloredSymbol(symbolName, color: fillColor, size: symbolSize) else { return }
             
             let size: NSSize = body.size
             let border: CGFloat = Swift.max(1, 2*scale)
@@ -609,6 +621,14 @@ internal class BatteryView: NSView {
         })
     }
     
+    public func setEnergyTint(_ color: NSColor?) {
+        if self.energyTint == color { return }
+        self.energyTint = color
+        DispatchQueue.main.async(execute: {
+            self.display()
+        })
+    }
+    
     private func coloredSymbol(_ name: String, color: NSColor, size: CGFloat) -> NSImage? {
         var config = NSImage.SymbolConfiguration(pointSize: size, weight: .bold)
         config = config.applying(NSImage.SymbolConfiguration(paletteColors: [color]))
@@ -620,154 +640,324 @@ internal class BatteryView: NSView {
 
 // MARK: - Energy mode
 
-/// Low Power / Automatic / High Power switch for the current power source.
-/// Apple has no public API to change the mode, so writes go through fancontrold.
+/// Shows the Energy Mode of each power source and switches the current one.
+/// Stats reads the mode itself (EnergyModeMonitor), so the view works without
+/// fancontrold; only changing the mode needs it, since Apple has no public API.
 internal class EnergyModeView: NSStackView {
     public var sizeChanged: () -> Void = {}
-    
+
+    private let rowsView = NSStackView()
+    private var rows: [EnergyModeSource: EnergyModeRow] = [:]
     private let modeSwitch = EnergyModeSwitch()
     private let setupButton = NSButton()
     private let messageField = NSTextField(wrappingLabelWithString: "")
-    private var current: EnergyModeState? = nil
+
+    private var snapshot: EnergyModeSnapshot? = nil
+    /// What fancontrold said last; nil until it answers.
+    private var control: EnergyModeAvailability? = nil
+    /// Mode being set, shown in the switch until fancontrold answers.
+    private var pending: EnergyMode? = nil
+    private var note: String? = nil
     private var generation: Int = 0
-    
+
     public init(width: CGFloat) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 0))
-        
+
         self.orientation = .vertical
         self.alignment = .centerX
         self.spacing = 0
         self.edgeInsets = .init(top: 0, left: 0, bottom: 4, right: 0)
-        
+
+        self.rowsView.orientation = .vertical
+        self.rowsView.spacing = 0
+        self.rowsView.edgeInsets = .init(top: 0, left: 0, bottom: 6, right: 0)
+
         self.modeSwitch.callback = { [weak self] mode in self?.select(mode) }
         self.modeSwitch.setEnabled(false)
-        
+
         self.setupButton.isBordered = false
         self.setupButton.wantsLayer = true
         self.setupButton.layer?.cornerRadius = Constants.Popup.radius
         self.setupButton.target = self
         self.setupButton.action = #selector(self.openSetupGuide)
         self.setupButton.isHidden = true
-        
+
         self.messageField.font = .systemFont(ofSize: 10)
         self.messageField.textColor = .secondaryLabelColor
         self.messageField.alignment = .center
         self.messageField.isHidden = true
-        
+
+        self.addArrangedSubview(self.rowsView)
         self.addArrangedSubview(self.modeSwitch)
         self.addArrangedSubview(self.setupButton)
         self.addArrangedSubview(self.messageField)
-        
+        self.setCustomSpacing(4, after: self.modeSwitch)
+
         NSLayoutConstraint.activate([
+            self.rowsView.widthAnchor.constraint(equalTo: self.widthAnchor),
             self.modeSwitch.widthAnchor.constraint(equalTo: self.widthAnchor),
             self.modeSwitch.heightAnchor.constraint(equalToConstant: 28),
             self.setupButton.widthAnchor.constraint(equalTo: self.widthAnchor),
             self.setupButton.heightAnchor.constraint(equalToConstant: 26),
             self.messageField.widthAnchor.constraint(equalTo: self.widthAnchor, constant: -Constants.Popup.margins*2)
         ])
-        
-        NotificationCenter.default.addObserver(self, selector: #selector(self.powerStateChanged), name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
+
+        self.update(EnergyModeMonitor.shared.snapshot)
     }
-    
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-    
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-    
+
     override func updateLayer() {
         self.setupButton.layer?.backgroundColor = (self.isDarkMode ? NSColor(red: 17/255, green: 17/255, blue: 17/255, alpha: 0.25) : NSColor(red: 225/255, green: 225/255, blue: 225/255, alpha: 1)).cgColor
     }
-    
+
+    /// Re-reads the mode and asks fancontrold whether it can change it.
     public func refresh() {
+        self.update(EnergyModeMonitor.shared.refreshNow())
         self.generation += 1
         let generation = self.generation
         FanController.shared.energyMode { [weak self] availability in
             guard let self, self.generation == generation else { return }
-            self.render(availability, message: nil)
+            self.control = availability
+            self.note = nil
+            self.render()
         }
     }
-    
-    @objc private func powerStateChanged() {
-        DispatchQueue.main.async { [weak self] in self?.refresh() }
+
+    /// New value from EnergyModeMonitor.
+    public func update(_ snapshot: EnergyModeSnapshot?) {
+        self.snapshot = snapshot
+        self.render()
     }
-    
+
     private func select(_ mode: EnergyMode) {
-        guard let current = self.current, current.mode != mode else { return }
+        guard self.pending == nil, let snapshot = self.snapshot, snapshot.current != mode else { return }
         self.generation += 1
         let generation = self.generation
-        self.modeSwitch.update(selected: mode, supported: current.supportedModes)
-        self.modeSwitch.setEnabled(false)
+        self.pending = mode
+        self.note = nil
+        self.render()
         FanController.shared.setEnergyMode(mode) { [weak self] availability in
             guard let self, self.generation == generation else { return }
-            if case .failed(let message) = availability {
-                // Re-read the real state and keep the reason on screen.
-                FanController.shared.energyMode { [weak self] latest in
-                    guard let self, self.generation == generation else { return }
-                    self.render(latest, message: "\(localizedString("Could not change energy mode")): \(message)")
-                }
+            // Read the real state back; this also updates the menu bar at once.
+            let latest = EnergyModeMonitor.shared.refreshNow()
+            guard case .failed(let message) = availability else {
+                self.pending = nil
+                self.control = availability
+                self.update(latest)
                 return
             }
-            self.render(availability, message: nil)
+            // Keep the reason on screen and ask whether the daemon is still usable.
+            FanController.shared.energyMode { [weak self] control in
+                guard let self, self.generation == generation else { return }
+                self.pending = nil
+                self.control = control
+                self.note = "\(localizedString("Could not change energy mode")): \(message)"
+                self.update(EnergyModeMonitor.shared.snapshot)
+            }
         }
     }
-    
-    func render(_ availability: EnergyModeAvailability, message: String?) {
-        var note = message
-        switch availability {
-        case .available(let state):
-            self.current = state
-            self.modeSwitch.isHidden = false
-            self.setupButton.isHidden = true
-            self.modeSwitch.update(selected: state.mode, supported: state.supportedModes)
-            self.modeSwitch.setEnabled(true)
-            self.modeSwitch.toolTip = localizedString(state.onBattery ? "Applies while on battery" : "Applies while on power adapter")
-        case .controllerUnavailable, .controllerOutdated:
-            self.current = nil
-            self.modeSwitch.isHidden = true
-            self.setupButton.isHidden = false
-            let title = availability == .controllerOutdated ? "Update FanController to change energy mode" : "Set up FanController to change energy mode"
-            self.setupButton.attributedTitle = NSAttributedString(string: localizedString(title), attributes: [
+
+    private func render() {
+        let snapshot = self.snapshot
+        let source = snapshot?.currentSource
+        var sizeChanged = false
+
+        // Status: one row per power source; the one in effect now is highlighted.
+        let sources = snapshot?.sources ?? []
+        if Set(sources) != Set(self.rows.keys) {
+            self.rows.values.forEach { $0.removeFromSuperview() }
+            self.rows = [:]
+            for item in sources {
+                let row = EnergyModeRow(source: item)
+                self.rowsView.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: self.rowsView.widthAnchor).isActive = true
+                self.rows[item] = row
+            }
+            sizeChanged = true
+        }
+        for (item, row) in self.rows {
+            row.update(mode: snapshot?.modes[item], current: item == source, single: self.rows.count == 1)
+        }
+        if self.rowsView.isHidden != sources.isEmpty {
+            self.rowsView.isHidden = sources.isEmpty
+            sizeChanged = true
+        }
+
+        // Switch: always shows the mode in effect; usable only through fancontrold.
+        let supported = source.flatMap { snapshot?.supportedModes[$0] } ?? EnergyMode.allCases
+        self.modeSwitch.update(selected: self.pending ?? snapshot?.current, supported: supported)
+        var note = self.note
+        var canChange = false
+        var setupTitle: String? = nil
+        switch self.control {
+        case .available?:
+            canChange = source != nil && self.pending == nil
+        case .controllerUnavailable?:
+            setupTitle = "Set up FanController to change energy mode"
+        case .controllerOutdated?:
+            setupTitle = "Update FanController to change energy mode"
+        case .failed(let reason)?:
+            note = note ?? reason
+        case nil:
+            break
+        }
+        self.modeSwitch.setEnabled(canChange)
+        if let source {
+            self.modeSwitch.toolTip = localizedString(source == .battery ? "Applies while on battery" : "Applies while on power adapter")
+        } else {
+            self.modeSwitch.toolTip = nil
+        }
+
+        if let setupTitle {
+            self.setupButton.attributedTitle = NSAttributedString(string: localizedString(setupTitle), attributes: [
                 .foregroundColor: NSColor.secondaryLabelColor,
                 .font: NSFont.systemFont(ofSize: 11, weight: .semibold)
             ])
-        case .failed(let reason):
-            self.current = nil
-            self.modeSwitch.isHidden = false
-            self.setupButton.isHidden = true
-            self.modeSwitch.update(selected: nil, supported: EnergyMode.allCases)
-            self.modeSwitch.setEnabled(false)
-            note = note ?? reason
         }
-        
+        if self.setupButton.isHidden != (setupTitle == nil) {
+            self.setupButton.isHidden = setupTitle == nil
+            sizeChanged = true
+        }
+
         let wasHidden = self.messageField.isHidden
         self.messageField.stringValue = note ?? ""
         self.messageField.isHidden = note == nil
         if wasHidden != self.messageField.isHidden || note != nil {
+            sizeChanged = true
+        }
+
+        if sizeChanged {
             self.sizeChanged()
         }
     }
-    
+
     @objc private func openSetupGuide() {
         FanController.shared.openSetupGuide()
     }
 }
 
-private class EnergyModeSwitch: NSStackView {
-    public var callback: (EnergyMode) -> Void = { _ in }
-    
-    private var buttons: [EnergyMode: NSButton] = [:]
-    private var selected: EnergyMode? = nil
-    
-    private var selectedColor: CGColor {
-        (self.isDarkMode ? NSColor(red: 95/255, green: 95/255, blue: 95/255, alpha: 1) : .textBackgroundColor).cgColor
+/// "Battery:  [leaf] Low Power" — a popup row with the mode as a colored badge.
+private class EnergyModeRow: NSStackView {
+    private let source: EnergyModeSource
+    private let titleField: LabelField
+    private let badge = EnergyModeBadge()
+
+    init(source: EnergyModeSource) {
+        self.source = source
+        self.titleField = LabelField(source == .battery ? "\(localizedString("Battery")):" : "\(localizedString("Power adapter")):")
+        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 24))
+
+        self.orientation = .horizontal
+        self.alignment = .centerY
+        self.distribution = .fill
+        self.spacing = 4
+
+        self.titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        self.addArrangedSubview(self.titleField)
+        self.addArrangedSubview(NSView())
+        self.addArrangedSubview(self.badge)
+        self.heightAnchor.constraint(equalToConstant: 24).isActive = true
     }
-    
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func update(mode: EnergyMode?, current: Bool, single: Bool) {
+        self.badge.mode = mode
+        // The source not powering the Mac now is dimmed: its mode applies later.
+        self.alphaValue = current || single ? 1 : 0.5
+        let name = localizedString(self.source == .battery ? "On battery" : "On power adapter")
+        let state: String
+        if current {
+            state = localizedString("in effect now")
+        } else {
+            state = localizedString(self.source == .battery ? "applies after unplugging" : "applies after plugging in")
+        }
+        self.toolTip = "\(name): \(mode?.title ?? localizedString("Unknown")) (\(state))"
+    }
+}
+
+/// Capsule tinted with the mode's color: symbol plus name.
+private class EnergyModeBadge: NSView {
+    var mode: EnergyMode? = nil {
+        didSet {
+            guard self.mode != oldValue else { return }
+            self.reload()
+        }
+    }
+
+    private let imageView = NSImageView()
+    private let titleField = NSTextField(labelWithString: "")
+
     init() {
         super.init(frame: .zero)
-        
+        self.wantsLayer = true
+        self.layer?.cornerRadius = 9
+
+        self.imageView.imageScaling = .scaleProportionallyDown
+        self.titleField.font = .systemFont(ofSize: 11, weight: .semibold)
+        self.titleField.textColor = .labelColor
+
+        let stack = NSStackView(views: [self.imageView, self.titleField])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 4
+        stack.edgeInsets = .init(top: 0, left: 7, bottom: 0, right: 8)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        self.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: self.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: self.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: self.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: self.bottomAnchor),
+            self.heightAnchor.constraint(equalToConstant: 18),
+            self.imageView.widthAnchor.constraint(equalToConstant: 13),
+            self.imageView.heightAnchor.constraint(equalToConstant: 13)
+        ])
+        self.setContentHuggingPriority(.required, for: .horizontal)
+        self.reload()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateLayer() {
+        super.updateLayer()
+        self.paint()
+    }
+
+    private func reload() {
+        self.titleField.stringValue = self.mode?.title ?? localizedString("Unknown")
+        self.imageView.image = self.mode?.symbol(size: 10)
+        self.imageView.isHidden = self.mode == nil
+        self.paint()
+    }
+
+    private func paint() {
+        let color = self.mode?.color ?? .secondaryLabelColor
+        self.effectiveAppearance.performAsCurrentDrawingAppearance {
+            self.layer?.backgroundColor = color.withAlphaComponent(self.isDarkMode ? 0.28 : 0.2).cgColor
+        }
+    }
+}
+
+/// Low Power / Automatic / High Power switch. Each segment carries its mode's
+/// colored symbol, and the selected one is tinted with that color.
+private class EnergyModeSwitch: NSStackView {
+    public var callback: (EnergyMode) -> Void = { _ in }
+
+    private var buttons: [EnergyMode: NSButton] = [:]
+    private var selected: EnergyMode? = nil
+
+    init() {
+        super.init(frame: .zero)
+
         self.orientation = .horizontal
         self.alignment = .centerY
         self.distribution = .fillEqually
@@ -775,8 +965,7 @@ private class EnergyModeSwitch: NSStackView {
         self.layer?.cornerRadius = Constants.Popup.radius
         self.spacing = 0
         self.edgeInsets = .init(top: 2, left: 2, bottom: 2, right: 2)
-        
-        let titles: [EnergyMode: String] = [.low: "Low Power", .automatic: "Automatic", .high: "High Power"]
+
         for mode in EnergyMode.allCases {
             let button = NSButton(title: "", target: self, action: #selector(self.clicked))
             button.setButtonType(.toggle)
@@ -784,26 +973,28 @@ private class EnergyModeSwitch: NSStackView {
             button.wantsLayer = true
             button.layer?.cornerRadius = Constants.Popup.radius
             button.layer?.backgroundColor = NSColor.clear.cgColor
-            button.attributedTitle = NSAttributedString(string: localizedString(titles[mode] ?? ""), attributes: [
-                .foregroundColor: NSColor.secondaryLabelColor,
-                .font: NSFont.systemFont(ofSize: 11, weight: .semibold)
-            ])
+            let image = mode.symbol(size: 10)
+            image?.isTemplate = false
+            button.image = image
+            button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
             button.identifier = NSUserInterfaceItemIdentifier(mode.rawValue)
+            button.toolTip = mode.title
             self.buttons[mode] = button
             self.addArrangedSubview(button)
             button.heightAnchor.constraint(equalTo: self.heightAnchor, constant: -4).isActive = true
         }
     }
-    
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-    
+
     override func updateLayer() {
         self.layer?.backgroundColor = (self.isDarkMode ? NSColor(red: 17/255, green: 17/255, blue: 17/255, alpha: 0.25) : NSColor(red: 225/255, green: 225/255, blue: 225/255, alpha: 1)).cgColor
         self.paint()
     }
-    
+
     public func update(selected: EnergyMode?, supported: [EnergyMode]) {
         self.selected = selected
         for (mode, button) in self.buttons {
@@ -811,19 +1002,27 @@ private class EnergyModeSwitch: NSStackView {
         }
         self.paint()
     }
-    
+
     public func setEnabled(_ enabled: Bool) {
         self.buttons.values.forEach { $0.isEnabled = enabled }
-        self.alphaValue = enabled ? 1 : 0.6
+        self.alphaValue = enabled ? 1 : 0.7
     }
-    
+
     private func paint() {
-        for (mode, button) in self.buttons {
-            button.state = mode == self.selected ? .on : .off
-            button.layer?.backgroundColor = mode == self.selected ? self.selectedColor : NSColor.clear.cgColor
+        let dark = self.isDarkMode
+        self.effectiveAppearance.performAsCurrentDrawingAppearance {
+            for (mode, button) in self.buttons {
+                let on = mode == self.selected
+                button.state = on ? .on : .off
+                button.layer?.backgroundColor = on ? mode.color.withAlphaComponent(dark ? 0.32 : 0.22).cgColor : NSColor.clear.cgColor
+                button.attributedTitle = NSAttributedString(string: mode.title, attributes: [
+                    .foregroundColor: on ? NSColor.labelColor : NSColor.secondaryLabelColor,
+                    .font: NSFont.systemFont(ofSize: 11, weight: .semibold)
+                ])
+            }
         }
     }
-    
+
     @objc private func clicked(_ sender: NSButton) {
         guard let raw = sender.identifier?.rawValue, let mode = EnergyMode(rawValue: raw) else { return }
         // A toggle button flips itself; repaint from the model until the daemon confirms.

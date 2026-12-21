@@ -38,6 +38,8 @@ For live acceptance, rollback, and conflict-removal steps, read `docs/SWITCHOVER
 
 The battery popup's Energy mode switch (Low Power, Automatic, High Power) needs FanController 1.2.0 or later. Apple has no public API for changing the mode, so Stats asks `fancontrold` to run `pmset powermode` as root. The switch applies to the current power source. High Power appears only on Macs that support it.
 
+Viewing the mode needs no FanController: Stats reads it itself and shows each power source's mode in the popup, the one in effect now highlighted. Low Power is mint, Automatic blue and High Power purple. In Low Power and High Power the menu bar battery and the popup's battery drawing take that color; turn off "Color by energy mode" in the battery widget's settings to keep the normal colors.
+
 If the popup says to update FanController, run steps 2 and 4 again. The installer restores automatic fan control during the upgrade. Then confirm the new service:
 
     fanctl status        # reports fancontrold 1.2.0
