@@ -102,6 +102,9 @@
 "60 sec" = "60초";
 "Eject" = "추출"; // qwen3.8:27b
 "Enable" = "사용"; // qwen3.8:27b
+"History" = "기록"; // gpt-6
+"Search" = "검색"; // gpt-6
+"No results" = "검색 결과 없음"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats 설정";
@@ -182,6 +185,7 @@
 "Choose file" = "파일 선택";
 "Stress tests" = "스트레스 테스트 진행하기";
 "Keep the menubar items position" = "메뉴바 항목 위치 유지"; // qwen3.8:27b
+"Keep notifications after recovery" = "값이 정상으로 돌아온 후에도 알림 유지";
 
 // Dashboard
 "Serial number" = "일련 번호";
@@ -216,7 +220,7 @@
 "Gradient fill" = "그라데이션 채우기";
 "Colorize value" = "값 색상화";
 "Additional information" = "추가 정보";
-"Base" = "단위";
+"Base" = "속도 표시 기준";
 "Display mode" = "표기 방식";
 "One row" = "한 줄";
 "Two rows" = "두 줄";
@@ -465,7 +469,7 @@
 "Internet connection established" = "인터넷 연결이 설정되었습니다"; // gemma4:31b
 "Show country code instead of emoji" = "이모티콘 대신 국가 코드 표시하기";
 "DNS Server" = "DNS 서버"; // qwen3.8:27b
-"Noise" = "소음"; // qwen3.8:27b
+"Noise" = "잡음";
 "Signal" = "신호"; // qwen3.8:27b
 "Speed" = "속도"; // qwen3.8:27b
 "Link speed" = "링크 속도";
@@ -483,7 +487,7 @@
 "Cycles" = "사이클";
 "Temperature" = "온도";
 "Power adapter" = "전원 어댑터";
-"Power" = "전원";
+"Power" = "전력";
 "Is charging" = "충전 중";
 "Time to discharge" = "방전 시간";
 "Time to charge" = "충전 시간";

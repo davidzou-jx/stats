@@ -102,6 +102,9 @@
 "60 sec" = "60 mp"; // gemma4:31b
 "Eject" = "Kihelyezés"; // qwen3.8:27b
 "Enable" = "Engedélyezés"; // qwen3.8:27b
+"History" = "Előzmények"; // gpt-6
+"Search" = "Keresés"; // gpt-6
+"No results" = "Nincs találat"; // gpt-6
 
 // Setup
 "Stats Setup" = "A Stats beállítása";
@@ -182,6 +185,7 @@
 "Choose file" = "Fájl választása"; // gemma4:31b
 "Stress tests" = "Terhelési tesztek"; // gemma4:31b
 "Keep the menubar items position" = "Menüsáv-elemek pozíciójának megtartása"; // qwen3.8:27b
+"Keep notifications after recovery" = "Értesítések megtartása az értékek normalizálódása után";
 
 // Dashboard
 "Serial number" = "Sorozatszám";

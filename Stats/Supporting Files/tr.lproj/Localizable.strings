@@ -102,6 +102,9 @@
 "60 sec" = "60 sn";
 "Eject" = "Çıkar"; // qwen3.8:27b
 "Enable" = "Etkinleştir"; // qwen3.8:27b
+"History" = "Geçmiş"; // gpt-6
+"Search" = "Ara"; // gpt-6
+"No results" = "Sonuç yok"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats kurulumu";
@@ -182,6 +185,7 @@
 "Choose file" = "Dosya seç";
 "Stress tests" = "Stres testleri";
 "Keep the menubar items position" = "Menü çubuğu öğelerinin konumunu koru"; // qwen3.8:27b
+"Keep notifications after recovery" = "Değerler normale döndüğünde bildirimleri sakla";
 
 // Dashboard
 "Serial number" = "Seri numarası";

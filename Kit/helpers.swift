@@ -992,7 +992,7 @@ public func processList(path: String, arguments: [String], environment: [String:
 }
 
 private func processData(path: String, arguments: [String], environment: [String: String]?, timeout: TimeInterval?) -> Data? {
-    // Process names may need lossy decoding, but all commands still share the same limits.
+    // runCommand closes both ends of each pipe on launch failure, timeout and normal exit.
     let result = runCommand(path: path, arguments: arguments, environment: environment, timeout: timeout ?? 30)
     guard result.succeeded, !result.output.isEmpty else { return nil }
     return result.output

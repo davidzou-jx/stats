@@ -176,7 +176,8 @@ internal class Popup: PopupWrapper {
         
         let chart = NetworkChartView(
             frame: NSRect(x: 0, y: 1, width: view.frame.width, height: separator.frame.origin.y - 2),
-            outColor: self.writeColor, inColor: self.readColor, history: self.activityHistory
+            reversedOrder: self.reverseOrderState, outColor: self.writeColor, inColor: self.readColor,
+            history: self.activityHistory
         )
         self.chart = chart
         view.isHidden = self.mainDiskID == nil
@@ -236,7 +237,7 @@ internal class Popup: PopupWrapper {
         let separator = separatorView(localizedString("Top processes"), origin: NSPoint(x: 0, y: self.processesHeight-Constants.Popup.separatorHeight), width: self.frame.width)
         let container: ProcessesView = ProcessesView(
             frame: NSRect(x: 0, y: 0, width: self.frame.width, height: separator.frame.origin.y),
-            values: [(localizedString("Usage"), nil)],
+            values: [(localizedString("Read"), self.readColor), (localizedString("Write"), self.writeColor)],
             n: self.numberOfProcesses
         )
         self.processes = container
@@ -492,6 +493,7 @@ internal class Popup: PopupWrapper {
     }
     @objc private func toggleReverseOrder(_ sender: NSControl) {
         self.reverseOrderState = controlState(sender)
+        self.chart?.setReverseOrder(self.reverseOrderState)
         for view in self.diskViews {
             view.setChartReverseOrder(self.reverseOrderState)
         }

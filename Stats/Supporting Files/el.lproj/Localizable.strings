@@ -102,6 +102,9 @@
 "60 sec" = "60 δευτ"; // gemma4:31b
 "Eject" = "Αποσύνδεση"; // qwen3.8:27b
 "Enable" = "Ενεργοποίηση"; // qwen3.8:27b
+"History" = "Ιστορικό"; // gpt-6
+"Search" = "Αναζήτηση"; // gpt-6
+"No results" = "Δεν υπάρχουν αποτελέσματα"; // gpt-6
 
 // Setup
 "Stats Setup" = "Εγκατάσταση Stats";
@@ -182,6 +185,7 @@
 "Choose file" = "Επιλογή αρχείου"; // gemma4:31b
 "Stress tests" = "Δοκιμές καταπόνησης"; // gemma4:31b
 "Keep the menubar items position" = "Διατήρηση της θέσης των στοιχείων της μπάρας μενού"; // qwen3.8:27b
+"Keep notifications after recovery" = "Διατήρηση ειδοποιήσεων όταν οι τιμές επανέλθουν στο φυσιολογικό";
 
 // Dashboard
 "Serial number" = "Σειριακός αριθμός";

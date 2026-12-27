@@ -102,6 +102,9 @@
 "60 sec" = "60 sek";
 "Eject" = "Wysuń";
 "Enable" = "Włącz";
+"History" = "Historia";
+"Search" = "Szukaj";
+"No results" = "Brak wyników";
 
 // Setup
 "Stats Setup" = "Konfiguracja Stats";
@@ -182,6 +185,7 @@
 "Choose file" = "Wybrać plik";
 "Stress tests" = "Testy obciążeniowe";
 "Keep the menubar items position" = "Zachowuj pozycję elementów paska menu";
+"Keep notifications after recovery" = "Zachowuj powiadomienia po powrocie wartości do normy";
 
 // Dashboard
 "Serial number" = "Numer seryjny";

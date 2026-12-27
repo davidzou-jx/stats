@@ -102,6 +102,9 @@
 "60 sec" = "60 seconden"; // translategemma:4b
 "Eject" = "Uitwerpen"; // qwen3.8:27b
 "Enable" = "Inschakelen"; // qwen3.8:27b
+"History" = "Geschiedenis"; // gpt-6
+"Search" = "Zoeken"; // gpt-6
+"No results" = "Geen resultaten"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats Installatie";
@@ -182,6 +185,7 @@
 "Choose file" = "Kies bestand"; // translategemma:4b
 "Stress tests" = "Stresstests"; // gemma4:26b
 "Keep the menubar items position" = "Behoud de positie van de menubalk-items"; // qwen3.8:27b
+"Keep notifications after recovery" = "Meldingen behouden als de waarden weer normaal zijn";
 
 // Dashboard
 "Serial number" = "Serienummer";

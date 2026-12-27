@@ -102,6 +102,9 @@
 "60 sec" = "60 sek"; // gemma4:31b
 "Eject" = "Vyhodiť"; // qwen3.8:27b
 "Enable" = "Povoliť"; // qwen3.8:27b
+"History" = "História"; // gpt-6
+"Search" = "Hľadať"; // gpt-6
+"No results" = "Žiadne výsledky"; // gpt-6
 
 // Setup
 "Stats Setup" = "Nastavenie Stats";
@@ -182,6 +185,7 @@
 "Choose file" = "Vybrať súbor"; // gemma4:31b
 "Stress tests" = "Stresové testy"; // gemma4:31b
 "Keep the menubar items position" = "Udržiavať polohu položiek lišty menu"; // qwen3.8:27b
+"Keep notifications after recovery" = "Ponechať upozornenia po návrate hodnôt do normálu";
 
 // Dashboard
 "Serial number" = "Sériové číslo";

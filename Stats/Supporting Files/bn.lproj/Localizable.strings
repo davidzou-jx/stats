@@ -102,6 +102,9 @@
 "60 sec" = "60 সেকেন্ড";
 "Eject" = "বের করুন"; // qwen3.8:27b
 "Enable" = "সক্রিয় করুন"; // qwen3.8:27b
+"History" = "ইতিহাস"; // gpt-6
+"Search" = "খুঁজুন"; // gpt-6
+"No results" = "কোনো ফলাফল নেই"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats সেটআপ";
@@ -182,6 +185,7 @@
 "Choose file" = "ফাইল নির্বাচন করুন";
 "Stress tests" = "স্ট্রেস টেস্ট";
 "Keep the menubar items position" = "মেনুবার আইটেমগুলোর অবস্থান রক্ষা করুন"; // qwen3.8:27b
+"Keep notifications after recovery" = "মান স্বাভাবিক হলে বিজ্ঞপ্তিগুলো রেখে দিন";
 
 // Dashboard
 "Serial number" = "ক্রমিক নম্বর";

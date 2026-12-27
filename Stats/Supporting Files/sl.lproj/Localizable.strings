@@ -102,6 +102,9 @@
 "60 sec" = "60 sek"; // gemma4:31b
 "Eject" = "Izvrzi";
 "Enable" = "Omogoči"; // qwen3.8:27b
+"History" = "Zgodovina"; // gpt-6
+"Search" = "Išči"; // gpt-6
+"No results" = "Ni rezultatov"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats konfigurator";
@@ -182,6 +185,7 @@
 "Choose file" = "Izberi datoteko"; // gemma4:31b
 "Stress tests" = "Stresni testi"; // gemma4:31b
 "Keep the menubar items position" = "Ohrani položaj elementov vrstice menija"; // qwen3.8:27b
+"Keep notifications after recovery" = "Ohrani obvestila, ko se vrednosti vrnejo v normalno območje";
 
 // Dashboard
 "Serial number" = "Serijska številka";

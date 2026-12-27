@@ -102,6 +102,9 @@
 "60 sec" = "60 ثانية"; // translategemma:4b
 "Eject" = "إخراج"; // qwen3.8:27b
 "Enable" = "تفعيل"; // qwen3.8:27b
+"History" = "السجل"; // gpt-6
+"Search" = "بحث"; // gpt-6
+"No results" = "لا توجد نتائج"; // gpt-6
 
 // Setup
 "Stats Setup" = "إعدادات الإحصاءات";
@@ -182,6 +185,7 @@
 "Choose file" = "اختيار ملف"; // gemma4:31b
 "Stress tests" = "اختبارات الإجهاد"; // gemma4:31b
 "Keep the menubar items position" = "الحفاظ على موضع عناصر شريط القائمة"; // qwen3.8:27b
+"Keep notifications after recovery" = "الاحتفاظ بالإشعارات بعد عودة القيم إلى وضعها الطبيعي";
 
 // Dashboard
 "Serial number" = "الرقم التسلسلي";

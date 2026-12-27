@@ -102,6 +102,9 @@
 "60 sec" = "60 seg"; // gemma4:31b
 "Eject" = "Ejetar"; // qwen3.8:27b
 "Enable" = "Ativar"; // qwen3.8:27b
+"History" = "Histórico"; // gpt-6
+"Search" = "Buscar"; // gpt-6
+"No results" = "Nenhum resultado"; // gpt-6
 
 // Setup
 "Stats Setup" = "Configurar Stats";
@@ -182,6 +185,7 @@
 "Choose file" = "Selecionar arquivo"; // gemma4:31b
 "Stress tests" = "Testes de estresse"; // translategemma:4b
 "Keep the menubar items position" = "Manter a posição dos itens da barra de menus"; // qwen3.8:27b
+"Keep notifications after recovery" = "Manter as notificações quando os valores voltarem ao normal";
 
 // Dashboard
 "Serial number" = "Número de série";

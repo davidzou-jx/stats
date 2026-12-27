@@ -102,6 +102,9 @@
 "60 sec" = "60 сек";
 "Eject" = "Витягнути"; // qwen3.8:27b
 "Enable" = "Увімкнути"; // qwen3.8:27b
+"History" = "Історія"; // gpt-6
+"Search" = "Пошук"; // gpt-6
+"No results" = "Нічого не знайдено"; // gpt-6
 
 // Setup
 "Stats Setup" = "Налаштування";
@@ -182,6 +185,7 @@
 "Choose file" = "Виберіть файл";
 "Stress tests" = "Стрес-тести";
 "Keep the menubar items position" = "Зберігати розташування елементів панелі меню"; // qwen3.8:27b
+"Keep notifications after recovery" = "Зберігати сповіщення після повернення значень до норми";
 
 // Dashboard
 "Serial number" = "Серійний номер";

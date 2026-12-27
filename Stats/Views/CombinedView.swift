@@ -186,12 +186,21 @@ private class CombinedGroup: NSObject {
         }
     }
     
+    private func setPortalsVisible(_ visible: Bool) {
+        for module in self.modules where module.portal != nil && module.portalVisible != visible {
+            module.portalVisible = visible
+        }
+    }
+
     func setModules(_ modules: [Module]) {
+        let visible = self.popup?.isVisible == true
+        if visible { self.setPortalsVisible(false) }
         self.modules.forEach { module in
             module.menuBar.widgets.forEach { $0.item.onClick = nil }
         }
         self.modules = modules.sorted(by: { $0.combinedPosition < $1.combinedPosition })
         self.popupView.setModules(self.modules)
+        if visible { self.setPortalsVisible(true) }
         self.recalculate()
         self.updateClickHandling()
     }
@@ -215,6 +224,7 @@ private class CombinedGroup: NSObject {
     }
     
     func disable() {
+        self.setPortalsVisible(false)
         self.popup?.orderOut(nil)
         self.modules.forEach { (m: Module) in
             m.menuBar.widgets.forEach { w in
@@ -397,7 +407,9 @@ private class CombinedGroup: NSObject {
     private func togglePopup() {
         guard let item = self.menuBarItem, let window = item.button?.window else { return }
         if self.popup == nil {
-            self.popup = PopupWindow(title: "Combined group \(self.id)", module: .combined, view: self.popupView) { _ in }
+            self.popup = PopupWindow(title: "Combined group \(self.id)", module: .combined, view: self.popupView) { [weak self] visible in
+                self?.setPortalsVisible(visible)
+            }
         }
         guard let popup = self.popup else { return }
         let wasVisible = popup.isVisible

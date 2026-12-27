@@ -102,6 +102,9 @@
 "60 sec" = "60 sek"; // translategemma:4b
 "Eject" = "Legg ut"; // qwen3.8:27b
 "Enable" = "Aktiver"; // qwen3.8:27b
+"History" = "Historikk"; // gpt-6
+"Search" = "Søk"; // gpt-6
+"No results" = "Ingen resultater"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats-oppsett";
@@ -182,6 +185,7 @@
 "Choose file" = "Velg fil"; // translategemma:4b
 "Stress tests" = "Stresstester"; // gemma4:31b
 "Keep the menubar items position" = "Behold posisjonen til menylinjeelementene"; // qwen3.8:27b
+"Keep notifications after recovery" = "Behold varsler når verdiene er normale igjen";
 
 // Dashboard
 "Serial number" = "Serienummer";

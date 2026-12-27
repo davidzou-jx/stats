@@ -102,6 +102,9 @@
 "60 sec" = "60 sekundit";
 "Eject" = "Eemalda"; // qwen3.8:27b
 "Enable" = "Luba"; // qwen3.8:27b
+"History" = "Ajalugu"; // gpt-6
+"Search" = "Otsi"; // gpt-6
+"No results" = "Tulemusi pole"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats seadistamine";
@@ -182,6 +185,7 @@
 "Choose file" = "Vali fail";
 "Stress tests" = "Stressitestid";
 "Keep the menubar items position" = "Hoida menüüriba elementide asukohta"; // qwen3.8:27b
+"Keep notifications after recovery" = "Säilita märguanded, kui väärtused normaliseeruvad";
 
 // Dashboard
 "Serial number" = "Seerianumber";

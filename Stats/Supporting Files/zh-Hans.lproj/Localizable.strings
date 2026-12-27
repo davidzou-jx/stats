@@ -102,6 +102,9 @@
 "60 sec" = "60 秒";
 "Eject" = "弹出"; // qwen3.8:27b
 "Enable" = "启用"; // qwen3.8:27b
+"History" = "历史记录"; // gpt-6
+"Search" = "搜索"; // gpt-6
+"No results" = "无结果"; // gpt-6
 
 // Setup
 "Stats Setup" = "Stats设置";
@@ -182,12 +185,13 @@
 "Choose file" = "选择文件";
 "Stress tests" = "压力测试";
 "Keep the menubar items position" = "保持菜单栏项目的位置"; // qwen3.8:27b
+"Keep notifications after recovery" = "数值恢复正常后保留通知";
 
 // Dashboard
 "Serial number" = "序列号";
 "Model identifier" = "机型标识符";
 "Production year" = "生产年份";
-"Uptime" = "启动时间";
+"Uptime" = "开机时长";
 "Number of cores" = "%0 核心";
 "Number of threads" = "%0 线程";
 "Number of e-cores" = "%0 能效核心";

@@ -18,6 +18,7 @@ public class Sensors: Module {
     private let settingsView: Settings
     private let portalView: Portal
     private let notificationsView: Notifications
+    private let previewView: Preview
     private var sensorKeys: Set<String> = []
     
     private var fanValueState: FanValue {
@@ -31,6 +32,7 @@ public class Sensors: Module {
         self.popupView = Popup()
         self.portalView = Portal(.sensors)
         self.notificationsView = Notifications(.sensors)
+        self.previewView = Preview(.sensors)
         self.selectedSensor = Store.shared.string(key: "\(ModuleType.sensors.stringValue)_sensor", defaultValue: "Average System Total")
         
         super.init(
@@ -38,13 +40,14 @@ public class Sensors: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView
+            notifications: self.notificationsView,
+            preview: self.previewView
         )
         guard self.available else { return }
         
         self.menuBar.widgets.forEach { ($0.item as? StackWidget)?.setColumnProfile(.sensors) }
         
-        self.sensorsReader = SensorsReader { [weak self] value in
+        self.sensorsReader = SensorsReader(.sensors, history: true) { [weak self] value in
             self?.usageCallback(value)
         }
         
@@ -125,6 +128,7 @@ public class Sensors: Module {
         }
         
         self.popupView.usageCallback(value.sensors)
+        self.previewView.usageCallback(value.previewSensors)
         self.portalView.usageCallback(value.sensors)
         self.notificationsView.usageCallback(value.sensors)
         

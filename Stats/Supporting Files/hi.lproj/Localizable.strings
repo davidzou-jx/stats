@@ -102,6 +102,9 @@
 "60 sec" = "60 सेकंड"; // translategemma:4b
 "Eject" = "निकालें"; // qwen3.8:27b
 "Enable" = "सक्रिय करें"; // qwen3.8:27b
+"History" = "इतिहास"; // gpt-6
+"Search" = "खोजें"; // gpt-6
+"No results" = "कोई परिणाम नहीं मिला"; // gpt-6
 
 // Setup
 "Stats Setup" = "आँकड़े सेटअप";
@@ -182,6 +185,7 @@
 "Choose file" = "फ़ाइल चुनें"; // translategemma:4b
 "Stress tests" = "तनाव परीक्षण"; // translategemma:4b
 "Keep the menubar items position" = "मेनबार आइटमों की स्थिति बनाए रखें"; // qwen3.8:27b
+"Keep notifications after recovery" = "मान सामान्य होने के बाद भी सूचनाएँ रखें";
 
 // Dashboard
 "Serial number" = "सीरियल नंबर";
